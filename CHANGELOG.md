@@ -8,6 +8,10 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The README's "Free API keys" table now lists all seven services ClipCut
+  takes a key for, including Unsplash, Tavily and Brave Search, with where
+  to get each, what is used without it, when keys are asked for and how
+  each source is credited. A test keeps the table in step with the code.
 - A beat whose download times out, drops its connection or gets HTTP 429
   or a 5xx error now fetches the same visual again, after about 1 second
   and then 3, before ClipCut tries another result or kind of visual. The

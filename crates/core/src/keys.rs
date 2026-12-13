@@ -378,6 +378,24 @@ mod tests {
         assert!(!KNOWN_SERVICES.iter().any(|(name, _)| *name == "freesound"));
     }
 
+    #[test]
+    fn readme_documents_every_key_service() {
+        let readme = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md");
+        let text = std::fs::read_to_string(&readme).expect("README.md");
+        for (service, label) in KNOWN_SERVICES {
+            let name = label.split(" — ").next().unwrap_or(label);
+            let row = format!("| {name} | `{service}` |");
+            assert!(text.contains(&row), "README.md has no table row for {service}: {row}");
+        }
+        // The app and the CLI list the same services as this table.
+        let web = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/web/app.js"))
+            .expect("app.js");
+        let list = web.split("k.services.filter((svc) => [").nth(1).expect("key service filter").split(']').next().unwrap();
+        for (service, _) in KNOWN_SERVICES {
+            assert!(list.contains(&format!("'{service}'")), "Settings → Keys does not show {service}");
+        }
+    }
+
     #[tokio::test]
     async fn rotates_healthy_keys_round_robin() {
         let (_dir, pool) = pool(&["first", "second", "third"]);
