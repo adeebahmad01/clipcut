@@ -52,7 +52,7 @@ Make runs survive limits and restarts, lock down the LAN app, and make ClipCut e
 - [ ] **CC-012 Format and lint checks in CI**: The workspace is formatted once, and CI fails on unformatted code or Clippy warnings from then on. ([prompt](ROADMAP-PROMPTS.md#cc-012-format-and-lint-checks-in-ci))
 - [ ] **CC-013 Complete the mock server**: The UI mock server fakes the queue, clips, ideas and YouTube routes, so every page can be worked on without the backend. ([prompt](ROADMAP-PROMPTS.md#cc-013-complete-the-mock-server))
 - [ ] **CC-014 Browser tests for the web UI**: Playwright tests drive the main flows against the mock server in CI and catch a broken page before it ships. ([prompt](ROADMAP-PROMPTS.md#cc-014-browser-tests-for-the-web-ui))
-- [ ] **CC-015 Document every optional key**: The README and docs list every service ClipCut can use a free key for, including Unsplash, Brave Search and Tavily. ([prompt](ROADMAP-PROMPTS.md#cc-015-document-every-optional-key))
+- [x] **CC-015 Document every optional key**: The README and docs list every service ClipCut can use a free key for, including Unsplash, Brave Search and Tavily. ([prompt](ROADMAP-PROMPTS.md#cc-015-document-every-optional-key))
 
 ## v0.3: A real editor
 Status: Next

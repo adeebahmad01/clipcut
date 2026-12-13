@@ -120,17 +120,55 @@ More in [docs/Usage.md](docs/Usage.md).
 
 ## Free API keys (optional)
 
-GIFs and stock footage get better with free keys. Add them in
-**Settings → Keys**, or with `clipcut keys add giphy`. Each service takes up to five keys; ClipCut rotates
-through them, rests a key that hits a rate limit, and drops one that comes
-back invalid.
+Every key is optional and ClipCut needs none to run. Keys add more places to
+find GIFs, photos, stock footage and search results. Add them in
+**Settings → Keys**, or with `clipcut keys add <service>` (see
+[API keys](docs/Usage.md#api-keys)). Each service takes up to five keys;
+ClipCut rotates through them, rests a key that hits a rate limit, and drops
+one that comes back invalid for the rest of the session.
 
-| Service | Used for | Get a key |
-|---|---|---|
-| GIPHY | Reaction GIFs | [developers.giphy.com](https://developers.giphy.com/) |
-| Tenor | GIF fallback | [Tenor API in Google Cloud](https://developers.google.com/tenor/guides/quickstart) |
-| Pexels | Stock video and photos | [pexels.com/api](https://www.pexels.com/api/) |
-| Pixabay | Stock fallback | [pixabay.com/api/docs](https://pixabay.com/api/docs/) |
+This is the full list of services ClipCut takes a key for. Each has a free
+tier you sign up for yourself; what it allows is set by the service and can
+change, so check its terms before you rely on one.
+
+| Service | ID for `clipcut keys` | Used for | Without a key | Get a key |
+|---|---|---|---|---|
+| GIPHY | `giphy` | Reaction GIFs | Tenor's public pages, then image search for GIFs | [developers.giphy.com](https://developers.giphy.com/) |
+| Tenor | `tenor` | GIF fallback | Same as above | [Tenor API in Google Cloud](https://developers.google.com/tenor/guides/quickstart) (a Google Cloud API key) |
+| Pexels | `pexels` | Photos and stock video | Wikimedia, Openverse and web images; Wikimedia Commons video | [pexels.com/api](https://www.pexels.com/api/) |
+| Pixabay | `pixabay` | Stock video fallback | Wikimedia Commons video | [pixabay.com/api/docs](https://pixabay.com/api/docs/) |
+| Unsplash | `unsplash` | Photos | Wikimedia, Openverse and web images | [unsplash.com/developers](https://unsplash.com/developers) (Unsplash approves each app) |
+| Tavily | `tavily` | Web, news and image search fallback | SearXNG or DuckDuckGo | [tavily.com](https://www.tavily.com/) |
+| Brave Search | `brave` | Web, news, image and video search fallback | SearXNG or DuckDuckGo | [brave.com/search/api](https://brave.com/search/api/) |
+
+**When keys are used.** The free sources always go first, so a key is only
+spent when they come up short:
+
+- **Web search** tries SearXNG, then DuckDuckGo (if the fallback is on),
+  then Brave, then Tavily, and stops at the first with results. Tavily is
+  never asked for videos. See [search](docs/Configuration.md#search).
+- **GIFs** search Tenor's public pages and image search before GIPHY and
+  Tenor.
+- **Photos** search web images, Wikimedia and Openverse before Pexels and
+  Unsplash.
+- **Stock video** starts with Wikimedia Commons, then Pexels and Pixabay,
+  and keeps Commons ahead of the commercial services. Stock is only used
+  when nothing else fits a beat.
+
+Each service's keys are asked for together, in the order above. All the
+keyless searches for a beat's queries run before any keyed one.
+
+**Credits.** Every download is listed in the project's `credits.txt` with
+the page it came from. Pexels, Pixabay and Unsplash lines include the
+photographer, and Pexels and Unsplash require that credit under their
+licenses, so keep the file with the video. Results from Wikimedia and
+Openverse carry their own license; ClipCut marks anything it cannot read a
+permissive license for as needing review before you use it.
+
+**Where keys live.** In `keys.json` in ClipCut's data directory, readable
+only by your user. They are never written into a project, a video, a report
+or a URL, and `clipcut keys` shows each one masked to its last four
+characters.
 
 Imgflip memes, Wikimedia and Openverse images, Iconify icons, SearXNG,
 DuckDuckGo and YouTube need no keys.

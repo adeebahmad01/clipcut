@@ -711,6 +711,8 @@ The services are `giphy`, `tenor`, `pexels`, `pixabay`, `unsplash`,
 saved isn't added twice. When the app is running, the change goes through
 it and it uses the keys straight away, and `clipcut keys` also shows which
 keys are resting after a rate limit and which were rejected as invalid.
+[What each key adds and what works without it](../README.md#free-api-keys-optional)
+is in the README.
 
 ### Listing and hearing voices
 
