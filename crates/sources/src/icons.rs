@@ -138,10 +138,11 @@ impl Sources {
         };
         let file = dir.join(format!("{}.svg", id.replace(':', "__")));
         let sidecar = crate::provenance::sidecar(&file);
-        if let Some(cached) = read_fresh(&file, Duration::from_secs(30 * 24 * 3600)) {
-            if crate::svg::dimensions(&cached).is_ok() && sidecar.is_file() {
-                return Ok(Some(file));
-            }
+        if let Some(cached) = read_fresh(&file, Duration::from_secs(30 * 24 * 3600))
+            && crate::svg::dimensions(&cached).is_ok()
+            && sidecar.is_file()
+        {
+            return Ok(Some(file));
         }
         let (set, name) = id
             .split_once(':')

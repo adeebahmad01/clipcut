@@ -311,12 +311,12 @@ async fn download_once(
     } else {
         return Err(permanent(format!("unexpected download status {status}")));
     };
-    if let Some(len) = resp.content_length() {
-        if len != response_size {
-            return Err(permanent(format!(
-                "HTTP body size {len} does not match expected {response_size}"
-            )));
-        }
+    if let Some(len) = resp.content_length()
+        && len != response_size
+    {
+        return Err(permanent(format!(
+            "HTTP body size {len} does not match expected {response_size}"
+        )));
     }
     let mut file = if resumed && have > 0 {
         tokio::fs::OpenOptions::new()

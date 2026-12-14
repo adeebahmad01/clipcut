@@ -76,9 +76,11 @@ pub(crate) fn dimensions(svg: &str) -> anyhow::Result<(u32, u32)> {
             {
                 anyhow::ensure!(!v.contains(['\\', '@', '&']), "unsafe SVG CSS");
                 if v.contains("url") {
-                    let local =
-                        regex::Regex::new(r#"url\(\s*['"]?#[a-z0-9_-]+['"]?\s*\)"#).unwrap();
-                    let without = local.replace_all(&v, "");
+                    static LOCAL: std::sync::LazyLock<regex::Regex> =
+                        std::sync::LazyLock::new(|| {
+                            regex::Regex::new(r#"url\(\s*['"]?#[a-z0-9_-]+['"]?\s*\)"#).unwrap()
+                        });
+                    let without = LOCAL.replace_all(&v, "");
                     anyhow::ensure!(!without.contains("url"), "external SVG CSS resource");
                 }
             }

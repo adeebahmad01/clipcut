@@ -52,10 +52,10 @@ fn load(model: &Path) -> anyhow::Result<Arc<Mutex<Loaded>>> {
     let mut guard = slot()
         .lock()
         .map_err(|_| anyhow::anyhow!("Kokoro session cache lock poisoned"))?;
-    if let Some((path, loaded)) = guard.as_ref() {
-        if path == model {
-            return Ok(loaded.clone());
-        }
+    if let Some((path, loaded)) = guard.as_ref()
+        && path == model
+    {
+        return Ok(loaded.clone());
     }
     let err =
         |e: ort::Error<ort::session::builder::SessionBuilder>| anyhow::anyhow!("onnxruntime: {e}");
@@ -82,16 +82,16 @@ fn load(model: &Path) -> anyhow::Result<Arc<Mutex<Loaded>>> {
                 tokens_name = Some(name)
             }
             "style" | "ref_s" if ty == Some(TensorElementType::Float32) => style_name = Some(name),
-            "speed" => match ty {
-                Some(
+            "speed" => {
+                if let Some(
                     ty @ (TensorElementType::Float32
                     | TensorElementType::Int32
                     | TensorElementType::Int64),
-                ) => {
+                ) = ty
+                {
                     speed = Some((name, ty));
                 }
-                _ => {}
-            },
+            }
             _ => {}
         }
     }
@@ -172,7 +172,7 @@ pub async fn infer(
     );
     anyhow::ensure!(
         voice.0.len() >= STYLE_DIM
-            && voice.0.len() % STYLE_DIM == 0
+            && voice.0.len().is_multiple_of(STYLE_DIM)
             && voice.0.iter().all(|v| v.is_finite()),
         "invalid Kokoro voice style pack"
     );

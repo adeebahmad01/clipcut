@@ -40,7 +40,7 @@ fn validate(tl: &Timeline, video: bool) -> anyhow::Result<()> {
     );
     if video {
         ensure!(
-            tl.width % 2 == 0 && tl.height % 2 == 0,
+            tl.width.is_multiple_of(2) && tl.height.is_multiple_of(2),
             "H.264/yuv420p requires even frame dimensions"
         );
     }

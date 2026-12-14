@@ -132,6 +132,7 @@ impl AssetCache {
     }
 
     /// Store a processed asset into the cache and update its sidecar atomically.
+    #[allow(clippy::too_many_arguments)] // one argument per sidecar field
     pub fn put(
         &self,
         key: &str,
@@ -205,33 +206,31 @@ pub fn evict_lru(root: &Path, max_bytes: u64) -> std::io::Result<usize> {
         let files = std::fs::read_dir(&prefix_dir)?;
         for file in files.flatten() {
             let path = file.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("json") {
-                if let Ok(bytes) = std::fs::read(&path) {
-                    if let Ok(sidecar) = serde_json::from_slice::<AssetSidecar>(&bytes) {
-                        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                        let ext = if sidecar.ext.is_empty() {
-                            "bin"
-                        } else {
-                            &sidecar.ext
-                        };
-                        let asset_path = prefix_dir.join(format!("{stem}.{ext}"));
-                        if asset_path.exists() {
-                            let asset_size =
-                                std::fs::metadata(&asset_path).map(|m| m.len()).unwrap_or(0);
-                            let sidecar_size = bytes.len() as u64;
-                            let entry_size = asset_size + sidecar_size;
-                            total_bytes += entry_size;
-                            entries.push(CacheEntry {
-                                sidecar_path: path,
-                                asset_path,
-                                last_used: sidecar.last_used,
-                                total_bytes: entry_size,
-                            });
-                        } else {
-                            // Clean up orphan sidecar
-                            let _ = std::fs::remove_file(&path);
-                        }
-                    }
+            if path.extension().and_then(|e| e.to_str()) == Some("json")
+                && let Ok(bytes) = std::fs::read(&path)
+                && let Ok(sidecar) = serde_json::from_slice::<AssetSidecar>(&bytes)
+            {
+                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                let ext = if sidecar.ext.is_empty() {
+                    "bin"
+                } else {
+                    &sidecar.ext
+                };
+                let asset_path = prefix_dir.join(format!("{stem}.{ext}"));
+                if asset_path.exists() {
+                    let asset_size = std::fs::metadata(&asset_path).map(|m| m.len()).unwrap_or(0);
+                    let sidecar_size = bytes.len() as u64;
+                    let entry_size = asset_size + sidecar_size;
+                    total_bytes += entry_size;
+                    entries.push(CacheEntry {
+                        sidecar_path: path,
+                        asset_path,
+                        last_used: sidecar.last_used,
+                        total_bytes: entry_size,
+                    });
+                } else {
+                    // Clean up orphan sidecar
+                    let _ = std::fs::remove_file(&path);
                 }
             }
         }

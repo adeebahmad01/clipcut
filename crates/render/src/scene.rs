@@ -332,8 +332,10 @@ impl Scene {
                     SpreadMode::Pad,
                     Transform::identity(),
                 ) {
-                    let mut p = sk::Paint::default();
-                    p.shader = shader;
+                    let p = sk::Paint {
+                        shader,
+                        ..sk::Paint::default()
+                    };
                     let mut st2 = st;
                     st2.rot = 0.0;
                     let mut mo2 = mo;
@@ -1347,7 +1349,7 @@ fn render_icon(path: &Path, bw: u32, bh: u32, tint: Option<Rgba>) -> Option<Spri
         &mut icon.as_mut(),
     );
     if let Some(c) = tint {
-        for p in icon.data_mut().chunks_exact_mut(4) {
+        for p in icon.data_mut().as_chunks_mut::<4>().0 {
             let a = (p[3] as u32 * c.3 as u32 + 127) / 255;
             p[3] = a as u8;
             p[0] = ((c.0 as u32 * a + 127) / 255) as u8;
@@ -1358,7 +1360,7 @@ fn render_icon(path: &Path, bw: u32, bh: u32, tint: Option<Rgba>) -> Option<Spri
     // Soft drop shadow under the icon.
     let mut out = Pixmap::new(pw, ph)?;
     let mut shadow = icon.clone();
-    for p in shadow.data_mut().chunks_exact_mut(4) {
+    for p in shadow.data_mut().as_chunks_mut::<4>().0 {
         let a = (p[3] as f32 * 0.6) as u8;
         p.copy_from_slice(&[0, 0, 0, a]);
     }
@@ -1445,7 +1447,6 @@ fn card_res(bw: u32, bh: u32, c: CardStyle) -> CardRes {
 
 /// Layout of a meme card: caption band on top, media below; rects box-local.
 pub struct MemeLayout {
-    pub band_h: f32,
     pub caption: Option<(Layout, f32, f32)>,
     pub top: Option<Layout>,
     pub bottom: Option<Layout>,
@@ -1514,7 +1515,6 @@ pub fn meme_layout(
         })
     };
     MemeLayout {
-        band_h,
         top: classic(top),
         bottom: classic(bottom),
         caption,

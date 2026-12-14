@@ -584,6 +584,7 @@ impl Director<'_> {
     }
 
     /// Video layer content for sub-cut `j` (jump ahead or punch-in).
+    #[allow(clippy::too_many_arguments)] // each value describes one axis of the piece
     fn video_piece(
         &mut self,
         m: &Media,

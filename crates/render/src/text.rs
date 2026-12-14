@@ -10,7 +10,7 @@ use resvg::tiny_skia::{
 
 use clipcut_core::timeline::{Align, FontKind, Rgba};
 
-use crate::util::{color, color_alpha, paint, rounded_rect};
+use crate::util::{color_alpha, paint, rounded_rect};
 
 static ANTON: &[u8] = include_bytes!("../../../assets/fonts/Anton-Regular.ttf");
 static ARCHIVO: &[u8] = include_bytes!("../../../assets/fonts/ArchivoBlack-Regular.ttf");
@@ -182,7 +182,6 @@ pub struct Layout {
     pub cap_h: f32,
     /// Visual block height: cap height of the first line + line advances.
     pub height: f32,
-    pub width: f32,
 }
 
 fn wrap(face: &FontFace, words: &[String], size: f32, max_w: f32) -> (Vec<LWord>, Vec<LLine>) {
@@ -274,7 +273,6 @@ pub fn layout(
                 line_h,
                 cap_h,
                 height,
-                width,
             };
         }
         size *= 0.93;
@@ -411,8 +409,4 @@ pub fn char_count(lay: &Layout) -> usize {
         .map(|w| w.text.chars().count() + 1)
         .sum::<usize>()
         .saturating_sub(1)
-}
-
-pub fn solid(c: Rgba) -> sk::Color {
-    color(c)
 }

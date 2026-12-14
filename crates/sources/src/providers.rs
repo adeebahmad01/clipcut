@@ -95,12 +95,12 @@ impl Sources {
 
     pub(crate) async fn meme_templates_impl(&self) -> anyhow::Result<Vec<MemeTemplate>> {
         let cache = self.paths.cache().join("imgflip.json");
-        if let Some(text) = read_fresh(&cache, Duration::from_secs(24 * 3600)) {
-            if let Ok(t) = serde_json::from_str::<Vec<MemeTemplate>>(&text) {
-                let t = valid_templates(t);
-                if !t.is_empty() {
-                    return Ok(t);
-                }
+        if let Some(text) = read_fresh(&cache, Duration::from_secs(24 * 3600))
+            && let Ok(t) = serde_json::from_str::<Vec<MemeTemplate>>(&text)
+        {
+            let t = valid_templates(t);
+            if !t.is_empty() {
+                return Ok(t);
             }
         }
         let fetched: anyhow::Result<Vec<MemeTemplate>> = async {

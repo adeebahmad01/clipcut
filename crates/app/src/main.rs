@@ -608,7 +608,13 @@ async fn run_headless(
     only: bool,
 ) -> anyhow::Result<()> {
     // Headless runs never pause for review.
-    state.store.update(id, |p| Ok(p.autopilot = true)).await?;
+    state
+        .store
+        .update(id, |p| {
+            let _: () = p.autopilot = true;
+            Ok(())
+        })
+        .await?;
     pipeline::start(state, id, from, only).await?;
     let finished = async {
         while state.store.is_running(id) {
@@ -709,16 +715,17 @@ async fn serve(state: AppState, opts: ServeOpts) -> anyhow::Result<()> {
         }
     }
 
-    if config.server.open_window && !no_window {
-        if let Some(chromium) = state.services().tools.chromium {
-            let profile = state.paths.cache().join("app-window");
-            let url = local.clone();
-            // Give the listener a moment so the window never shows an error page.
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(300)).await;
-                net::open_window(&chromium, &url, &profile);
-            });
-        }
+    if config.server.open_window
+        && !no_window
+        && let Some(chromium) = state.services().tools.chromium
+    {
+        let profile = state.paths.cache().join("app-window");
+        let url = local.clone();
+        // Give the listener a moment so the window never shows an error page.
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            net::open_window(&chromium, &url, &profile);
+        });
     }
 
     let shutdown_state = state.clone();

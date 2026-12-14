@@ -189,10 +189,10 @@ pub fn align(env: &[f32], words: &[AlignWord]) -> Vec<(f32, f32)> {
                     .partial_cmp(&(est[b] - gap.mid()).abs())
                     .unwrap()
             });
-        if let Some(b) = candidate {
-            if (est[b] - gap.mid()).abs() <= 0.35 {
-                anchors[b] = Some(gap);
-            }
+        if let Some(b) = candidate
+            && (est[b] - gap.mid()).abs() <= 0.35
+        {
+            anchors[b] = Some(gap);
         }
     }
 
@@ -505,7 +505,7 @@ mod tests {
         assert_eq!(t.len(), 3);
         check_valid(&t);
         let silent = align(
-            &vec![0.0; 50],
+            &[0.0; 50],
             &[AlignWord {
                 weight: 1.0,
                 break_after: 0,

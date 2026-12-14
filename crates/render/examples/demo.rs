@@ -190,7 +190,7 @@ fn article_image(out: &Path) {
         );
         y += 52;
         i += 1;
-        if i % 6 == 0 {
+        if i.is_multiple_of(6) {
             y += 40;
         }
     }
@@ -202,10 +202,7 @@ fn meme_image(out: &Path) {
     let (w, h) = (900u32, 900u32);
     let img = image::RgbaImage::from_fn(w, h, |x, y| {
         let top = y < h / 2;
-        let (cx, cy) = (
-            if top { 640.0 } else { 640.0 },
-            if top { 225.0 } else { 675.0 },
-        );
+        let (cx, cy) = (640.0, if top { 225.0 } else { 675.0 });
         let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
         if x < 450 {
             let g = (y % 450) as u8 / 3;

@@ -1056,7 +1056,7 @@ pub fn parse_script(
             "the script must start with the hook word for word: \"{hook}\""
         )));
     }
-    let title = truncate_chars(&clean_field(&raw.title).trim_matches('"').to_string(), 70);
+    let title = truncate_chars(clean_field(&raw.title).trim_matches('"'), 70);
     if title.is_empty() || raw.description.trim().is_empty() {
         return Err(Rejection::Invalid(
             "title and description must be nonempty".into(),
@@ -1163,7 +1163,7 @@ pub fn kind_mix(beats: &[BeatPlan]) -> String {
             None => counts.push((name, 1)),
         }
     }
-    counts.sort_by(|a, b| b.1.cmp(&a.1));
+    counts.sort_by_key(|(_, c)| std::cmp::Reverse(*c));
     counts
         .iter()
         .map(|(n, c)| format!("{n} {c}"))

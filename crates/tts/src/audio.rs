@@ -206,7 +206,7 @@ pub fn read_wav(path: &Path) -> anyhow::Result<(Vec<f32>, u32)> {
         }
     };
     anyhow::ensure!(
-        interleaved.len() % channels == 0,
+        interleaved.len().is_multiple_of(channels),
         "incomplete WAV frame in {}",
         path.display()
     );

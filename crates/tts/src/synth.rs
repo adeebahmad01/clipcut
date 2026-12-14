@@ -170,10 +170,10 @@ pub(crate) async fn render(
             {
                 sentence_start.get_or_insert(first.start_s);
             }
-            if let Some(last) = words.last() {
-                if !chunk_words.is_empty() {
-                    sentence_end = last.end_s;
-                }
+            if let Some(last) = words.last()
+                && !chunk_words.is_empty()
+            {
+                sentence_end = last.end_s;
             }
             out.extend(std::iter::repeat_n(
                 0.0,

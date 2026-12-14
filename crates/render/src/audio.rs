@@ -119,11 +119,12 @@ fn normalize(buf: &mut [f32], peak: f32) {
 /// Short fades at both ends to avoid clicks.
 fn edge_fade(buf: &mut [f32], fade_in: usize, fade_out: usize) {
     let n = buf.len();
-    for i in 0..fade_in.min(n) {
-        buf[i] *= i as f32 / fade_in as f32;
+    for (i, s) in buf.iter_mut().take(fade_in.min(n)).enumerate() {
+        *s *= i as f32 / fade_in as f32;
     }
-    for i in 0..fade_out.min(n) {
-        buf[n - 1 - i] *= i as f32 / fade_out as f32;
+    let n = buf.len();
+    for (i, s) in buf.iter_mut().rev().take(fade_out.min(n)).enumerate() {
+        *s *= i as f32 / fade_out as f32;
     }
 }
 
@@ -353,9 +354,10 @@ fn camera(seed: u64) -> Stereo {
         }
     }
     // Mechanical rattle of the shutter curtain.
-    for j in n_samples(0.01)..n_samples(0.08) {
-        let t = j as f32 / SRF;
-        out[j] += noise(&mut rng) * 0.12 * (-(t - 0.01) * 40.0).exp();
+    let (a, b) = (n_samples(0.01), n_samples(0.08));
+    for (j, s) in out[a..b].iter_mut().enumerate() {
+        let t = (a + j) as f32 / SRF;
+        *s += noise(&mut rng) * 0.12 * (-(t - 0.01) * 40.0).exp();
     }
     normalize(&mut out, 0.85);
     edge_fade(&mut out, 4, 512);
@@ -389,7 +391,7 @@ fn record_scratch(seed: u64) -> Stereo {
 
 /// Synthesize a variant of `kind`; `variant` changes the noise seed / pitch.
 pub fn synth(kind: SfxKind, variant: u64) -> Stereo {
-    let seed = 0xC11F_C07 ^ variant.wrapping_mul(0x9E37_79B9);
+    let seed = 0x0C11_FC07 ^ variant.wrapping_mul(0x9E37_79B9);
     match kind {
         SfxKind::Whoosh => whoosh(seed, 0.5, 280.0, 3200.0, 0.32),
         SfxKind::Swoosh => whoosh(seed, 0.3, 700.0, 5200.0, 0.4),
@@ -538,7 +540,7 @@ pub fn limit(buf: &mut [f32]) {
         })
         .collect();
     // Backward pass: ramp down ahead of peaks (5 ms attack).
-    let att = (SRF * 0.005) as f32;
+    let att = SRF * 0.005;
     for f in (0..frames - 1).rev() {
         let lim = g[f + 1] + (1.0 - g[f + 1]) / att;
         g[f] = g[f].min(lim);
@@ -753,7 +755,7 @@ mod tests {
         for k in SfxKind::ALL {
             let b = synth(k, 0);
             assert!(b.len() > 1000, "{k:?} too short");
-            assert!(b.len() % 2 == 0);
+            assert!(b.len().is_multiple_of(2));
             let peak = b.iter().fold(0.0f32, |m, s| m.max(s.abs()));
             assert!(peak > 0.3 && peak <= 1.3, "{k:?} peak {peak}");
             assert!(b.iter().all(|s| s.is_finite()), "{k:?} non-finite");

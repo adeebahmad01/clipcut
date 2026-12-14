@@ -463,9 +463,12 @@ mod tests {
         }
     }
 
+    type Setter = fn(&mut Config);
+    type FloatSetter = fn(&mut Config, f32);
+
     #[test]
     fn rejects_invalid_integer_ranges_with_field_names() {
-        let cases: &[(&str, fn(&mut Config))] = &[
+        let cases: &[(&str, Setter)] = &[
             ("server.port", |c| c.server.port = 0),
             ("video.fps", |c| c.video.fps = 0),
             ("video.fps", |c| c.video.fps = 61),
@@ -486,7 +489,7 @@ mod tests {
 
     #[test]
     fn rejects_nonfinite_and_out_of_range_floats() {
-        let cases: &[(&str, fn(&mut Config, f32), f32, f32)] = &[
+        let cases: &[(&str, FloatSetter, f32, f32)] = &[
             (
                 "video.min_clip_seconds",
                 |c, v| c.video.min_clip_seconds = v,
@@ -566,7 +569,7 @@ mod tests {
 
     #[test]
     fn rejects_unknown_enum_values() {
-        let cases: &[(&str, fn(&mut Config))] = &[
+        let cases: &[(&str, Setter)] = &[
             ("llm.provider", |c| c.llm.provider = "unknown".into()),
             ("llm.unslop_preset", |c| {
                 c.llm.unslop_preset = "unknown".into()

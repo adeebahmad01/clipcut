@@ -76,7 +76,13 @@ pub async fn start(
     } else {
         Stage::ALL.iter().copied().filter(|s| *s >= first).collect()
     };
-    state.store.update(id, |p| Ok(reset_from(p, first))).await?;
+    state
+        .store
+        .update(id, |p| {
+            reset_from(p, first);
+            Ok(())
+        })
+        .await?;
 
     let task_state = state.clone();
     let task_id = id.to_string();
@@ -365,7 +371,10 @@ async fn run_stage(
                 .context("could not synthesize the supplied search evidence")?;
             state
                 .store
-                .update(id, |p| Ok(p.research = Some(research)))
+                .update(id, |p| {
+                    let _: () = p.research = Some(research);
+                    Ok(())
+                })
                 .await?;
         }
         Stage::Hooks => {
@@ -409,7 +418,10 @@ async fn run_stage(
             }
             state
                 .store
-                .update(id, |p| Ok(p.script = Some(script)))
+                .update(id, |p| {
+                    let _: () = p.script = Some(script);
+                    Ok(())
+                })
                 .await?;
         }
         Stage::Beats => {
@@ -579,7 +591,10 @@ async fn run_stage(
             };
             state
                 .store
-                .update(id, |p| Ok(p.render = Some(output)))
+                .update(id, |p| {
+                    let _: () = p.render = Some(output);
+                    Ok(())
+                })
                 .await?;
         }
     }
@@ -1645,7 +1660,10 @@ mod tests {
         drop(_claim);
         state
             .store
-            .update(&project.id, |p| Ok(p.voice_track = None))
+            .update(&project.id, |p| {
+                let _: () = p.voice_track = None;
+                Ok(())
+            })
             .await
             .unwrap();
         assert!(

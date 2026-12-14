@@ -39,7 +39,7 @@ async fn main() -> anyhow::Result<()> {
         let full_path = path(&format!("sentence-{index}"));
         let full = tts
             .synthesize(
-                &[sentence.clone()],
+                std::slice::from_ref(sentence),
                 options.voice.as_deref(),
                 options.directory(),
                 &full_path,
@@ -48,7 +48,7 @@ async fn main() -> anyhow::Result<()> {
             .await?;
         verify_and_save(
             &full,
-            &[sentence.clone()],
+            std::slice::from_ref(sentence),
             &full_path,
             options.expected_engine.as_deref(),
         )?;

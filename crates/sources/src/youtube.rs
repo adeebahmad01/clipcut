@@ -80,11 +80,11 @@ impl Sources {
         ]
         .map(str::to_string)
         .into();
-        if self.tools.deno.is_none() {
-            if let Some(node) = &self.tools.node {
-                args.push("--js-runtimes".into());
-                args.push(format!("node:{}", node.display()));
-            }
+        if self.tools.deno.is_none()
+            && let Some(node) = &self.tools.node
+        {
+            args.push("--js-runtimes".into());
+            args.push(format!("node:{}", node.display()));
         }
         if let Some(browser) = self
             .config
@@ -191,12 +191,12 @@ impl Sources {
             video_id(video_url).ok_or_else(|| anyhow::anyhow!("not a YouTube URL: {video_url}"))?;
         let dir = self.paths.cache().join("captions").join(&id);
         let cache = dir.join("cues.json");
-        if let Some(text) = read_fresh(&cache, Duration::from_secs(7 * 24 * 3600)) {
-            if let Ok(cues) = serde_json::from_str::<Vec<CaptionCue>>(&text) {
-                if !cues.is_empty() && cues.iter().all(valid_cue) {
-                    return Ok(cues);
-                }
-            }
+        if let Some(text) = read_fresh(&cache, Duration::from_secs(7 * 24 * 3600))
+            && let Ok(cues) = serde_json::from_str::<Vec<CaptionCue>>(&text)
+            && !cues.is_empty()
+            && cues.iter().all(valid_cue)
+        {
+            return Ok(cues);
         }
         let yt = self.yt_dlp()?;
         tokio::fs::create_dir_all(&dir).await?;

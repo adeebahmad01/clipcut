@@ -146,10 +146,10 @@ pub fn parse_vtt(src: &str) -> Vec<CaptionCue> {
             // First timing tag marks the second word; the first starts with the cue.
             let start = cue.start;
             let end = cue.end.max(start + 0.1);
-            if let Some(prev) = out.last_mut() {
-                if prev.end_s > start {
-                    prev.end_s = start.max(prev.start_s);
-                }
+            if let Some(prev) = out.last_mut()
+                && prev.end_s > start
+            {
+                prev.end_s = start.max(prev.start_s);
             }
             out.push(CaptionCue {
                 start_s: start,
@@ -186,11 +186,12 @@ pub fn parse_vtt(src: &str) -> Vec<CaptionCue> {
                 continue;
             }
             let text = fresh.join(" ");
-            if let Some(prev) = out.last_mut() {
-                if prev.text == text && cue.start <= prev.end_s + 0.2 {
-                    prev.end_s = prev.end_s.max(cue.end);
-                    continue;
-                }
+            if let Some(prev) = out.last_mut()
+                && prev.text == text
+                && cue.start <= prev.end_s + 0.2
+            {
+                prev.end_s = prev.end_s.max(cue.end);
+                continue;
             }
             out.push(CaptionCue {
                 start_s: cue.start,
@@ -271,11 +272,11 @@ pub fn best_moment(
         // Anchor on the first quote word inside the first cue, interpolated.
         let mut start = w_start;
         let first_tokens = words(&cues[i].text);
-        if let Some(first_q) = quote_all.iter().find(|w| quote_words.contains(w)) {
-            if let Some(p) = first_tokens.iter().position(|t| t == first_q) {
-                let span = cues[i].end_s - cues[i].start_s;
-                start = w_start + span * p as f32 / first_tokens.len().max(1) as f32;
-            }
+        if let Some(first_q) = quote_all.iter().find(|w| quote_words.contains(w))
+            && let Some(p) = first_tokens.iter().position(|t| t == first_q)
+        {
+            let span = cues[i].end_s - cues[i].start_s;
+            start = w_start + span * p as f32 / first_tokens.len().max(1) as f32;
         }
         if best.is_none_or(|(s, _)| score > s) {
             best = Some((score, start));

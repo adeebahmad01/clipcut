@@ -182,15 +182,13 @@ impl Browser {
                 };
                 if v["method"].as_str() == Some("Network.responseReceived")
                     && v["params"]["type"].as_str() == Some("Document")
-                {
-                    if let (Some(frame), Some(status)) = (
+                    && let (Some(frame), Some(status)) = (
                         v["params"]["frameId"].as_str(),
                         v["params"]["response"]["status"].as_u64(),
-                    ) {
-                        if statuses.len() < 100 {
-                            statuses.insert(frame.to_string(), status as u16);
-                        }
-                    }
+                    )
+                    && statuses.len() < 100
+                {
+                    statuses.insert(frame.to_string(), status as u16);
                 }
                 if v["id"].as_u64() != Some(id) {
                     continue; // events and stale replies
@@ -220,10 +218,10 @@ impl Browser {
 
 /// Close the shared headless browser now (call on app shutdown).
 pub async fn shutdown_browser() {
-    if let Ok(mut guard) = tokio::time::timeout(Duration::from_secs(10), BROWSER.lock()).await {
-        if let Some(b) = guard.take() {
-            b.close().await;
-        }
+    if let Ok(mut guard) = tokio::time::timeout(Duration::from_secs(10), BROWSER.lock()).await
+        && let Some(b) = guard.take()
+    {
+        b.close().await;
     }
 }
 
@@ -234,10 +232,9 @@ fn schedule_idle_close() {
         if guard
             .as_ref()
             .is_some_and(|b| b.last_used.elapsed() >= IDLE_CLOSE)
+            && let Some(b) = guard.take()
         {
-            if let Some(b) = guard.take() {
-                b.close().await;
-            }
+            b.close().await;
         }
     });
 }

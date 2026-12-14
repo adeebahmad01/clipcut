@@ -48,11 +48,14 @@ impl Sources {
         )
         .await?;
         let v: serde_json::Value = serde_json::from_str(&out.stdout)?;
-        let mut probe = Probe::default();
-        probe.duration_s = v["format"]["duration"]
+        let duration_s = v["format"]["duration"]
             .as_str()
             .and_then(|v| v.parse().ok())
             .unwrap_or(0.0);
+        let mut probe = Probe {
+            duration_s,
+            ..Probe::default()
+        };
         for s in v["streams"].as_array().into_iter().flatten() {
             if s["codec_type"].as_str() == Some("video") && !probe.has_video {
                 probe.has_video = true;
