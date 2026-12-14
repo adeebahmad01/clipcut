@@ -27,7 +27,12 @@ pub struct Tools {
     pub node: Option<PathBuf>,
 }
 
-fn find(overrides: &BTreeMap<String, String>, key: &str, extra_dirs: &[PathBuf], names: &[&str]) -> Option<PathBuf> {
+fn find(
+    overrides: &BTreeMap<String, String>,
+    key: &str,
+    extra_dirs: &[PathBuf],
+    names: &[&str],
+) -> Option<PathBuf> {
     if let Some(path) = overrides.get(key).filter(|p| !p.trim().is_empty()) {
         let p = PathBuf::from(path);
         return p.exists().then_some(p).or_else(|| which::which(path).ok());
@@ -56,7 +61,12 @@ fn mac_browser() -> Option<PathBuf> {
         "Brave Browser.app/Contents/MacOS/Brave Browser",
     ]
     .iter()
-    .flat_map(|app| [PathBuf::from("/Applications").join(app), home.join("Applications").join(app)])
+    .flat_map(|app| {
+        [
+            PathBuf::from("/Applications").join(app),
+            home.join("Applications").join(app),
+        ]
+    })
     .find(|p| p.is_file())
 }
 
@@ -65,13 +75,26 @@ pub fn install_hint(package: &str) -> String {
     if cfg!(target_os = "macos") {
         format!("brew install {package}")
     } else {
-        format!("install {package} with your package manager (sudo apt install {package} / sudo dnf install {package})")
+        format!(
+            "install {package} with your package manager (sudo apt install {package} / sudo dnf install {package})"
+        )
     }
 }
 
 /// The programs `[tools]` in config.toml can point at, as `detect` names them.
-pub const TOOL_NAMES: [&str; 11] =
-    ["ffmpeg", "ffprobe", "yt-dlp", "chromium", "claude", "codex", "espeak-ng", "podman", "docker", "deno", "node"];
+pub const TOOL_NAMES: [&str; 11] = [
+    "ffmpeg",
+    "ffprobe",
+    "yt-dlp",
+    "chromium",
+    "claude",
+    "codex",
+    "espeak-ng",
+    "podman",
+    "docker",
+    "deno",
+    "node",
+];
 
 impl Tools {
     pub fn detect(config: &Config, paths: &Paths) -> Self {
@@ -93,7 +116,15 @@ impl Tools {
                 o,
                 "chromium",
                 &extra,
-                &["chromium-browser", "chromium", "google-chrome", "google-chrome-stable", "microsoft-edge", "brave-browser", "brave"],
+                &[
+                    "chromium-browser",
+                    "chromium",
+                    "google-chrome",
+                    "google-chrome-stable",
+                    "microsoft-edge",
+                    "brave-browser",
+                    "brave",
+                ],
             )
             .or_else(mac_browser),
             claude: find(o, "claude", &extra, &["claude"]),
@@ -107,8 +138,11 @@ impl Tools {
     }
 
     pub fn require<'a>(tool: &'a Option<PathBuf>, name: &str) -> anyhow::Result<&'a Path> {
-        tool.as_deref()
-            .ok_or_else(|| anyhow::anyhow!("{name} is not installed. Run `clipcut doctor` to see how to install it."))
+        tool.as_deref().ok_or_else(|| {
+            anyhow::anyhow!(
+                "{name} is not installed. Run `clipcut doctor` to see how to install it."
+            )
+        })
     }
 }
 
@@ -120,21 +154,50 @@ pub struct Output {
 
 /// Run a command to completion with a timeout; non-zero exit is an error that
 /// includes the tail of stderr.
-pub async fn run(program: &Path, args: &[&str], cwd: Option<&Path>, timeout: Duration) -> anyhow::Result<Output> {
+pub async fn run(
+    program: &Path,
+    args: &[&str],
+    cwd: Option<&Path>,
+    timeout: Duration,
+) -> anyhow::Result<Output> {
     let mut cmd = Command::new(program);
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
-    let child = cmd.spawn().map_err(|e| anyhow::anyhow!("failed to start {}: {e}", program.display()))?;
+    let child = cmd
+        .spawn()
+        .map_err(|e| anyhow::anyhow!("failed to start {}: {e}", program.display()))?;
     let output = tokio::time::timeout(timeout, child.wait_with_output())
         .await
-        .map_err(|_| anyhow::anyhow!("{} timed out after {}s", program.display(), timeout.as_secs()))??;
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "{} timed out after {}s",
+                program.display(),
+                timeout.as_secs()
+            )
+        })??;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     if !output.status.success() {
-        let tail: String = stderr.chars().rev().take(800).collect::<Vec<_>>().into_iter().rev().collect();
-        anyhow::bail!("{} exited with {}: {}", program.file_name().unwrap_or_default().to_string_lossy(), output.status, tail.trim());
+        let tail: String = stderr
+            .chars()
+            .rev()
+            .take(800)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        anyhow::bail!(
+            "{} exited with {}: {}",
+            program.file_name().unwrap_or_default().to_string_lossy(),
+            output.status,
+            tail.trim()
+        );
     }
     Ok(Output { stdout, stderr })
 }

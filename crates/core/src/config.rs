@@ -48,7 +48,11 @@ pub struct ServerConfig {
 
 impl Default for ServerConfig {
     fn default() -> Self {
-        Self { host: "0.0.0.0".into(), port: 7878, open_window: true }
+        Self {
+            host: "0.0.0.0".into(),
+            port: 7878,
+            open_window: true,
+        }
     }
 }
 
@@ -167,7 +171,11 @@ pub struct PublishConfig {
 
 impl Default for PublishConfig {
     fn default() -> Self {
-        Self { privacy: "private".into(), category_id: "22".into(), made_for_kids: false }
+        Self {
+            privacy: "private".into(),
+            category_id: "22".into(),
+            made_for_kids: false,
+        }
     }
 }
 
@@ -186,7 +194,11 @@ pub struct SearchConfig {
 
 impl Default for SearchConfig {
     fn default() -> Self {
-        Self { searxng_url: "http://127.0.0.1:8888".into(), manage_searxng: true, duckduckgo_fallback: true }
+        Self {
+            searxng_url: "http://127.0.0.1:8888".into(),
+            manage_searxng: true,
+            duckduckgo_fallback: true,
+        }
     }
 }
 
@@ -205,7 +217,12 @@ pub struct YoutubeConfig {
 
 impl Default for YoutubeConfig {
     fn default() -> Self {
-        Self { max_results: 8, max_video_minutes: 40, cookies_from_browser: None, channel_blocklist: Vec::new() }
+        Self {
+            max_results: 8,
+            max_video_minutes: 40,
+            cookies_from_browser: None,
+            channel_blocklist: Vec::new(),
+        }
     }
 }
 
@@ -223,7 +240,12 @@ pub struct TtsConfig {
 
 impl Default for TtsConfig {
     fn default() -> Self {
-        Self { engine: "kokoro".into(), voice: "am_michael".into(), speed: 1.1, command: String::new() }
+        Self {
+            engine: "kokoro".into(),
+            voice: "am_michael".into(),
+            speed: 1.1,
+            command: String::new(),
+        }
     }
 }
 
@@ -241,7 +263,13 @@ pub struct AudioConfig {
 
 impl Default for AudioConfig {
     fn default() -> Self {
-        Self { voice_volume: 1.0, sfx_volume: 0.55, music_volume: 0.14, duck_music: true, use_music: true }
+        Self {
+            voice_volume: 1.0,
+            sfx_volume: 0.55,
+            music_volume: 0.14,
+            duck_music: true,
+            use_music: true,
+        }
     }
 }
 
@@ -259,14 +287,19 @@ impl Config {
                     && label.len() <= 63
                     && !label.starts_with('-')
                     && !label.ends_with('-')
-                    && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    && label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
             });
         anyhow::ensure!(
             host.parse::<std::net::IpAddr>().is_ok() || valid_hostname,
             "server.host must be an IP address or hostname without a scheme, port, or whitespace"
         );
         anyhow::ensure!(
-            matches!(self.llm.provider.trim().to_ascii_lowercase().as_str(), "claude" | "codex"),
+            matches!(
+                self.llm.provider.trim().to_ascii_lowercase().as_str(),
+                "claude" | "codex"
+            ),
             "llm.provider must be claude or codex"
         );
         anyhow::ensure!(
@@ -274,16 +307,32 @@ impl Config {
             "llm.timeout_seconds must be between 30 and 1800"
         );
         anyhow::ensure!(
-            matches!(self.llm.unslop_preset.trim(), "crisp" | "warm" | "expert" | "story"),
+            matches!(
+                self.llm.unslop_preset.trim(),
+                "crisp" | "warm" | "expert" | "story"
+            ),
             "llm.unslop_preset must be crisp, warm, expert, or story"
         );
-        anyhow::ensure!((1..=60).contains(&self.video.fps), "video.fps must be between 1 and 60");
+        anyhow::ensure!(
+            (1..=60).contains(&self.video.fps),
+            "video.fps must be between 1 and 60"
+        );
         anyhow::ensure!(
             (10..=600).contains(&self.video.target_seconds),
             "video.target_seconds must be between 10 and 600"
         );
-        finite_range("video.min_clip_seconds", self.video.min_clip_seconds, 1.0, 3.0)?;
-        finite_range("video.max_clip_seconds", self.video.max_clip_seconds, 1.0, 3.0)?;
+        finite_range(
+            "video.min_clip_seconds",
+            self.video.min_clip_seconds,
+            1.0,
+            3.0,
+        )?;
+        finite_range(
+            "video.max_clip_seconds",
+            self.video.max_clip_seconds,
+            1.0,
+            3.0,
+        )?;
         anyhow::ensure!(
             self.video.min_clip_seconds <= self.video.max_clip_seconds,
             "video.min_clip_seconds must not exceed video.max_clip_seconds"
@@ -313,7 +362,10 @@ impl Config {
             (1..=3).contains(&category.len()) && category.bytes().all(|b| b.is_ascii_digit()),
             "publish.category_id must be a numeric YouTube category id such as 22"
         );
-        anyhow::ensure!((1..=1000).contains(&self.cache.max_gb), "cache.max_gb must be between 1 and 1000");
+        anyhow::ensure!(
+            (1..=1000).contains(&self.cache.max_gb),
+            "cache.max_gb must be between 1 and 1000"
+        );
 
         let endpoint = &self.search.searxng_url;
         anyhow::ensure!(
@@ -322,7 +374,9 @@ impl Config {
         );
         let url = reqwest::Url::parse(endpoint)
             .map_err(|_| anyhow::anyhow!("search.searxng_url must be an absolute HTTP(S) URL"))?;
-        let authority = endpoint.split_once("://").map(|(_, rest)| rest.split('/').next().unwrap_or(""));
+        let authority = endpoint
+            .split_once("://")
+            .map(|(_, rest)| rest.split('/').next().unwrap_or(""));
         anyhow::ensure!(
             matches!(url.scheme(), "http" | "https")
                 && url.host_str().is_some()
@@ -433,18 +487,47 @@ mod tests {
     #[test]
     fn rejects_nonfinite_and_out_of_range_floats() {
         let cases: &[(&str, fn(&mut Config, f32), f32, f32)] = &[
-            ("video.min_clip_seconds", |c, v| c.video.min_clip_seconds = v, 1.0, 3.0),
-            ("video.max_clip_seconds", |c, v| c.video.max_clip_seconds = v, 1.0, 3.0),
+            (
+                "video.min_clip_seconds",
+                |c, v| c.video.min_clip_seconds = v,
+                1.0,
+                3.0,
+            ),
+            (
+                "video.max_clip_seconds",
+                |c, v| c.video.max_clip_seconds = v,
+                1.0,
+                3.0,
+            ),
             ("tts.speed", |c, v| c.tts.speed = v, 0.5, 2.0),
-            ("audio.voice_volume", |c, v| c.audio.voice_volume = v, 0.0, 2.0),
+            (
+                "audio.voice_volume",
+                |c, v| c.audio.voice_volume = v,
+                0.0,
+                2.0,
+            ),
             ("audio.sfx_volume", |c, v| c.audio.sfx_volume = v, 0.0, 2.0),
-            ("audio.music_volume", |c, v| c.audio.music_volume = v, 0.0, 2.0),
+            (
+                "audio.music_volume",
+                |c, v| c.audio.music_volume = v,
+                0.0,
+                2.0,
+            ),
         ];
         for (field, change, min, max) in cases {
-            for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, min - 0.01, max + 0.01] {
+            for value in [
+                f32::NAN,
+                f32::INFINITY,
+                f32::NEG_INFINITY,
+                min - 0.01,
+                max + 0.01,
+            ] {
                 let mut config = Config::default();
                 change(&mut config, value);
-                assert!(config.validate().unwrap_err().to_string().contains(field), "{field} accepted {value}");
+                assert!(
+                    config.validate().unwrap_err().to_string().contains(field),
+                    "{field} accepted {value}"
+                );
             }
         }
     }
@@ -454,7 +537,13 @@ mod tests {
         let mut config = Config::default();
         config.video.min_clip_seconds = 2.5;
         config.video.max_clip_seconds = 2.0;
-        assert!(config.validate().unwrap_err().to_string().contains("must not exceed"));
+        assert!(
+            config
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("must not exceed")
+        );
     }
 
     #[test]
@@ -479,7 +568,9 @@ mod tests {
     fn rejects_unknown_enum_values() {
         let cases: &[(&str, fn(&mut Config))] = &[
             ("llm.provider", |c| c.llm.provider = "unknown".into()),
-            ("llm.unslop_preset", |c| c.llm.unslop_preset = "unknown".into()),
+            ("llm.unslop_preset", |c| {
+                c.llm.unslop_preset = "unknown".into()
+            }),
             ("tts.engine", |c| c.tts.engine = "unknown".into()),
         ];
         for (field, change) in cases {
@@ -497,11 +588,23 @@ mod tests {
             config.validate().unwrap();
         }
         config.publish.privacy = "secret".into();
-        assert!(config.validate().unwrap_err().to_string().contains("publish.privacy"));
+        assert!(
+            config
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("publish.privacy")
+        );
         config.publish.privacy = "private".into();
         for category in ["", "abc", "1234", "2 2"] {
             config.publish.category_id = category.into();
-            assert!(config.validate().unwrap_err().to_string().contains("publish.category_id"));
+            assert!(
+                config
+                    .validate()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("publish.category_id")
+            );
         }
     }
 
@@ -509,7 +612,11 @@ mod tests {
     fn formats_and_presets_round_trip_through_toml() {
         let dir = TestDir::new();
         let path = dir.path().join("config.toml");
-        std::fs::write(&path, "[video]\nformat = \"square\"\ncaption_preset = \"hormozi\"\n").unwrap();
+        std::fs::write(
+            &path,
+            "[video]\nformat = \"square\"\ncaption_preset = \"hormozi\"\n",
+        )
+        .unwrap();
         let config = Config::load(&path).unwrap();
         assert_eq!(config.video.format, Format::Square);
         assert_eq!(config.video.format.size(), (1080, 1080));
@@ -525,9 +632,20 @@ mod tests {
     fn command_engine_requires_both_placeholders() {
         let mut config = Config::default();
         config.tts.engine = "command".into();
-        for command in ["", "voice {text_file}", "voice {out_wav}", "voice fixed.wav"] {
+        for command in [
+            "",
+            "voice {text_file}",
+            "voice {out_wav}",
+            "voice fixed.wav",
+        ] {
             config.tts.command = command.into();
-            assert!(config.validate().unwrap_err().to_string().contains("tts.command"));
+            assert!(
+                config
+                    .validate()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("tts.command")
+            );
         }
         config.tts.command = "voice {text_file} > {out_wav}".into();
         config.validate().unwrap();
@@ -536,7 +654,15 @@ mod tests {
     #[test]
     fn validates_bind_hosts_without_dns_lookups() {
         let mut config = Config::default();
-        for host in ["0.0.0.0", "127.0.0.1", "::", "::1", "localhost", "studio.local", "studio.local."] {
+        for host in [
+            "0.0.0.0",
+            "127.0.0.1",
+            "::",
+            "::1",
+            "localhost",
+            "studio.local",
+            "studio.local.",
+        ] {
             config.server.host = host.into();
             config.validate().unwrap();
         }
@@ -552,7 +678,13 @@ mod tests {
             "host..local",
         ] {
             config.server.host = host.into();
-            assert!(config.validate().unwrap_err().to_string().contains("server.host"));
+            assert!(
+                config
+                    .validate()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("server.host")
+            );
         }
     }
 
@@ -589,7 +721,14 @@ mod tests {
             "http://search.test/a b",
         ] {
             config.search.searxng_url = endpoint.into();
-            assert!(config.validate().unwrap_err().to_string().contains("search.searxng_url"), "{endpoint}");
+            assert!(
+                config
+                    .validate()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("search.searxng_url"),
+                "{endpoint}"
+            );
         }
     }
 
@@ -611,6 +750,11 @@ mod tests {
         let dir = TestDir::new();
         let path = dir.path().join("config.toml");
         std::fs::write(&path, "[video]\nfps = 0\n").unwrap();
-        assert!(Config::load(&path).unwrap_err().to_string().contains("video.fps"));
+        assert!(
+            Config::load(&path)
+                .unwrap_err()
+                .to_string()
+                .contains("video.fps")
+        );
     }
 }

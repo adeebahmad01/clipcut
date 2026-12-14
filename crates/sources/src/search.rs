@@ -4,7 +4,9 @@
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use crate::util::{bounded, check_mock_key, endpoint, http_url, json_response, text_response, REQUEST_TIMEOUT};
+use crate::util::{
+    REQUEST_TIMEOUT, bounded, check_mock_key, endpoint, http_url, json_response, text_response,
+};
 use regex::Regex;
 use serde_json::Value;
 
@@ -20,7 +22,11 @@ fn searxng_category(c: SearchCategory) -> &'static str {
 }
 
 fn str_of(v: &Value, key: &str) -> Option<String> {
-    v.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+    v.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
 /// Make protocol-relative / relative image URLs absolute.
@@ -32,18 +38,28 @@ fn absolutize(u: Option<String>, base: &str) -> Option<String> {
     if u.starts_with("http://") || u.starts_with("https://") {
         return Some(u).filter(|u| http_url(u));
     }
-    url::Url::parse(base).ok()?.join(&u).ok().map(|x| x.to_string()).filter(|u| http_url(u))
+    url::Url::parse(base)
+        .ok()?
+        .join(&u)
+        .ok()
+        .map(|x| x.to_string())
+        .filter(|u| http_url(u))
 }
 
 pub(crate) fn parse_searxng(v: &Value, base: &str, category: SearchCategory) -> Vec<SearchHit> {
     let mut out = Vec::new();
     for r in v["results"].as_array().into_iter().flatten() {
-        let Some(url) = absolutize(str_of(r, "url"), base) else { continue };
+        let Some(url) = absolutize(str_of(r, "url"), base) else {
+            continue;
+        };
         let image_url = absolutize(str_of(r, "img_src"), base);
         if category == SearchCategory::Images && image_url.is_none() {
             continue;
         }
-        let thumb = absolutize(str_of(r, "thumbnail_src").or_else(|| str_of(r, "thumbnail")), base);
+        let thumb = absolutize(
+            str_of(r, "thumbnail_src").or_else(|| str_of(r, "thumbnail")),
+            base,
+        );
         let mut snippet = str_of(r, "content").unwrap_or_default();
         if let Some(res) = str_of(r, "resolution") {
             // Keep "1920x1080"-style resolution where image consumers can read it.
@@ -68,11 +84,22 @@ pub(crate) fn parse_searxng(v: &Value, base: &str, category: SearchCategory) -> 
 
 impl Sources {
     pub(crate) fn searxng_base(&self) -> String {
-        crate::util::mock_base().map(|base| format!("{base}/sources-mock/searxng"))
-            .unwrap_or_else(|| self.config.search.searxng_url.trim_end_matches('/').to_string())
+        crate::util::mock_base()
+            .map(|base| format!("{base}/sources-mock/searxng"))
+            .unwrap_or_else(|| {
+                self.config
+                    .search
+                    .searxng_url
+                    .trim_end_matches('/')
+                    .to_string()
+            })
     }
 
-    pub(crate) async fn searxng(&self, query: &str, category: SearchCategory) -> anyhow::Result<Vec<SearchHit>> {
+    pub(crate) async fn searxng(
+        &self,
+        query: &str,
+        category: SearchCategory,
+    ) -> anyhow::Result<Vec<SearchHit>> {
         let base = self.searxng_base();
         anyhow::ensure!(http_url(&base), "SearXNG HTTP(S) URL not configured");
         let resp = self
@@ -92,7 +119,12 @@ impl Sources {
         Ok(parse_searxng(&v, &base, category))
     }
 
-    async fn brave(&self, query: &str, category: SearchCategory, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
+    async fn brave(
+        &self,
+        query: &str,
+        category: SearchCategory,
+        limit: usize,
+    ) -> anyhow::Result<Vec<SearchHit>> {
         let path = match category {
             SearchCategory::General => "web",
             SearchCategory::News => "news",
@@ -105,18 +137,30 @@ impl Sources {
             .with_key("brave", |key| {
                 let req = self
                     .http
-                    .get(endpoint("brave", &format!("https://api.search.brave.com/res/v1/{path}/search")))
+                    .get(endpoint(
+                        "brave",
+                        &format!("https://api.search.brave.com/res/v1/{path}/search"),
+                    ))
                     .query(&[("q", query), ("count", count.as_str())])
                     .timeout(REQUEST_TIMEOUT)
                     .header("X-Subscription-Token", &key)
                     .header("Accept", "application/json");
-                async move { check_mock_key(&key)?; json_response("brave", req.send().await?).await }
+                async move {
+                    check_mock_key(&key)?;
+                    json_response("brave", req.send().await?).await
+                }
             })
             .await?;
-        let list = if category == SearchCategory::General { &v["web"]["results"] } else { &v["results"] };
+        let list = if category == SearchCategory::General {
+            &v["web"]["results"]
+        } else {
+            &v["results"]
+        };
         let mut out = Vec::new();
         for r in list.as_array().into_iter().flatten() {
-            let Some(url) = str_of(r, "url") else { continue };
+            let Some(url) = str_of(r, "url") else {
+                continue;
+            };
             let image_url = r["properties"]["url"].as_str().map(str::to_string);
             if category == SearchCategory::Images && image_url.is_none() {
                 continue;
@@ -134,7 +178,12 @@ impl Sources {
         Ok(out)
     }
 
-    async fn tavily(&self, query: &str, category: SearchCategory, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
+    async fn tavily(
+        &self,
+        query: &str,
+        category: SearchCategory,
+        limit: usize,
+    ) -> anyhow::Result<Vec<SearchHit>> {
         let images = category == SearchCategory::Images;
         let body = serde_json::json!({
             "query": query,
@@ -145,14 +194,25 @@ impl Sources {
         let v: Value = self
             .keys
             .with_key("tavily", |key| {
-                let req = self.http.post(endpoint("tavily", "https://api.tavily.com/search")).timeout(REQUEST_TIMEOUT).bearer_auth(&key).json(&body);
-                async move { check_mock_key(&key)?; json_response("tavily", req.send().await?).await }
+                let req = self
+                    .http
+                    .post(endpoint("tavily", "https://api.tavily.com/search"))
+                    .timeout(REQUEST_TIMEOUT)
+                    .bearer_auth(&key)
+                    .json(&body);
+                async move {
+                    check_mock_key(&key)?;
+                    json_response("tavily", req.send().await?).await
+                }
             })
             .await?;
         let mut out = Vec::new();
         if images {
             for img in v["images"].as_array().into_iter().flatten() {
-                let url = img.as_str().map(str::to_string).or_else(|| str_of(img, "url"));
+                let url = img
+                    .as_str()
+                    .map(str::to_string)
+                    .or_else(|| str_of(img, "url"));
                 let Some(url) = url else { continue };
                 out.push(SearchHit {
                     title: str_of(img, "description").unwrap_or_else(|| query.to_string()),
@@ -167,11 +227,17 @@ impl Sources {
             return Ok(out);
         }
         for r in v["results"].as_array().into_iter().flatten() {
-            let Some(url) = str_of(r, "url") else { continue };
+            let Some(url) = str_of(r, "url") else {
+                continue;
+            };
             out.push(SearchHit {
                 title: str_of(r, "title").unwrap_or_else(|| url.clone()),
                 url,
-                snippet: str_of(r, "content").unwrap_or_default().chars().take(400).collect(),
+                snippet: str_of(r, "content")
+                    .unwrap_or_default()
+                    .chars()
+                    .take(400)
+                    .collect(),
                 image_url: None,
                 thumbnail_url: None,
                 published: str_of(r, "published_date"),
@@ -200,7 +266,8 @@ impl Sources {
 
     /// DuckDuckGo's JSON endpoints need a per-query `vqd` token.
     async fn ddg_vqd(&self, query: &str, ia: &str) -> anyhow::Result<String> {
-        static VQD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"vqd=["']?([\d-]+)["']?"#).unwrap());
+        static VQD: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r#"vqd=["']?([\d-]+)["']?"#).unwrap());
         let resp = self
             .http
             .get(endpoint("duckduckgo", "https://duckduckgo.com/"))
@@ -214,13 +281,28 @@ impl Sources {
             .ok_or_else(|| anyhow::anyhow!("DuckDuckGo vqd token not found"))
     }
 
-    async fn ddg_json(&self, query: &str, endpoint: &str, ia: &str, extra: &[(&str, &str)]) -> anyhow::Result<Value> {
+    async fn ddg_json(
+        &self,
+        query: &str,
+        endpoint: &str,
+        ia: &str,
+        extra: &[(&str, &str)],
+    ) -> anyhow::Result<Value> {
         let vqd = self.ddg_vqd(query, ia).await?;
-        let mut params: Vec<(&str, &str)> = vec![("l", "us-en"), ("o", "json"), ("q", query), ("vqd", &vqd), ("p", "1")];
+        let mut params: Vec<(&str, &str)> = vec![
+            ("l", "us-en"),
+            ("o", "json"),
+            ("q", query),
+            ("vqd", &vqd),
+            ("p", "1"),
+        ];
         params.extend_from_slice(extra);
         let resp = self
             .http
-            .get(crate::util::endpoint("duckduckgo", &format!("https://duckduckgo.com/{endpoint}")))
+            .get(crate::util::endpoint(
+                "duckduckgo",
+                &format!("https://duckduckgo.com/{endpoint}"),
+            ))
             .query(&params)
             .header("Referer", "https://duckduckgo.com/")
             .header("Accept", "application/json, text/javascript, */*; q=0.01")
@@ -232,17 +314,32 @@ impl Sources {
     }
 
     /// DuckDuckGo image search (keyless). `gif_only` restricts to animated GIFs.
-    pub(crate) async fn ddg_images(&self, query: &str, gif_only: bool) -> anyhow::Result<Vec<SearchHit>> {
+    pub(crate) async fn ddg_images(
+        &self,
+        query: &str,
+        gif_only: bool,
+    ) -> anyhow::Result<Vec<SearchHit>> {
         let filter = if gif_only { ",,,type:gif,," } else { ",,,,," };
-        let v = self.ddg_json(query, "i.js", "images", &[("f", filter)]).await?;
+        let v = self
+            .ddg_json(query, "i.js", "images", &[("f", filter)])
+            .await?;
         let mut out = Vec::new();
         for r in v["results"].as_array().into_iter().flatten() {
-            let Some(image) = str_of(r, "image") else { continue };
-            let (w, h) = (r["width"].as_u64().unwrap_or(0), r["height"].as_u64().unwrap_or(0));
+            let Some(image) = str_of(r, "image") else {
+                continue;
+            };
+            let (w, h) = (
+                r["width"].as_u64().unwrap_or(0),
+                r["height"].as_u64().unwrap_or(0),
+            );
             out.push(SearchHit {
                 title: str_of(r, "title").unwrap_or_default(),
                 url: str_of(r, "url").unwrap_or_else(|| image.clone()),
-                snippet: if w > 0 { format!("[{w}x{h}]") } else { String::new() },
+                snippet: if w > 0 {
+                    format!("[{w}x{h}]")
+                } else {
+                    String::new()
+                },
                 image_url: Some(image),
                 thumbnail_url: str_of(r, "thumbnail"),
                 published: None,
@@ -253,14 +350,20 @@ impl Sources {
     }
 
     async fn ddg_news(&self, query: &str) -> anyhow::Result<Vec<SearchHit>> {
-        let v = self.ddg_json(query, "news.js", "news", &[("noamp", "1")]).await?;
+        let v = self
+            .ddg_json(query, "news.js", "news", &[("noamp", "1")])
+            .await?;
         let mut out = Vec::new();
         for r in v["results"].as_array().into_iter().flatten() {
-            let Some(url) = str_of(r, "url") else { continue };
+            let Some(url) = str_of(r, "url") else {
+                continue;
+            };
             out.push(SearchHit {
                 title: str_of(r, "title").unwrap_or_else(|| url.clone()),
                 url,
-                snippet: str_of(r, "excerpt").map(|s| strip_html(&s)).unwrap_or_default(),
+                snippet: str_of(r, "excerpt")
+                    .map(|s| strip_html(&s))
+                    .unwrap_or_default(),
                 image_url: str_of(r, "image"),
                 thumbnail_url: str_of(r, "image"),
                 published: r["date"].as_i64().map(|d| d.to_string()),
@@ -274,7 +377,9 @@ impl Sources {
         let v = self.ddg_json(query, "v.js", "videos", &[]).await?;
         let mut out = Vec::new();
         for r in v["results"].as_array().into_iter().flatten() {
-            let Some(url) = str_of(r, "content") else { continue };
+            let Some(url) = str_of(r, "content") else {
+                continue;
+            };
             out.push(SearchHit {
                 title: str_of(r, "title").unwrap_or_else(|| url.clone()),
                 url,
@@ -288,7 +393,11 @@ impl Sources {
         Ok(out)
     }
 
-    pub(crate) async fn duckduckgo(&self, query: &str, category: SearchCategory) -> anyhow::Result<Vec<SearchHit>> {
+    pub(crate) async fn duckduckgo(
+        &self,
+        query: &str,
+        category: SearchCategory,
+    ) -> anyhow::Result<Vec<SearchHit>> {
         match category {
             SearchCategory::General => self.ddg_html(query).await,
             SearchCategory::Images => self.ddg_images(query, false).await,
@@ -306,19 +415,26 @@ impl Sources {
         category: SearchCategory,
         limit: usize,
     ) -> anyhow::Result<Vec<SearchHit>> {
-        if limit == 0 || query.trim().is_empty() { return Ok(Vec::new()); }
+        if limit == 0 || query.trim().is_empty() {
+            return Ok(Vec::new());
+        }
         anyhow::ensure!(query.len() <= 2000, "search query exceeds 2000 bytes");
         let limit = limit.min(30);
         let mut errors = Vec::new();
         let mut any_ok = false;
         // Futures are polled sequentially: optional keyed APIs never run when
         // an earlier free provider supplied usable hits.
-        type SearchFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<Vec<SearchHit>>> + Send + 'a>>;
-        let mut stages: Vec<(&str, SearchFuture<'_>)> = vec![("searxng", Box::pin(self.searxng(query, category)))];
+        type SearchFuture<'a> = std::pin::Pin<
+            Box<dyn std::future::Future<Output = anyhow::Result<Vec<SearchHit>>> + Send + 'a>,
+        >;
+        let mut stages: Vec<(&str, SearchFuture<'_>)> =
+            vec![("searxng", Box::pin(self.searxng(query, category)))];
         if self.config.search.duckduckgo_fallback {
             stages.push(("duckduckgo", Box::pin(self.duckduckgo(query, category))));
         }
-        if self.keys.has("brave") { stages.push(("brave", Box::pin(self.brave(query, category, limit)))); }
+        if self.keys.has("brave") {
+            stages.push(("brave", Box::pin(self.brave(query, category, limit))));
+        }
         if self.keys.has("tavily") && category != SearchCategory::Videos {
             stages.push(("tavily", Box::pin(self.tavily(query, category, limit))));
         }
@@ -327,7 +443,9 @@ impl Sources {
                 Ok(hits) => {
                     any_ok = true;
                     let hits = dedupe(hits, category, limit);
-                    if !hits.is_empty() { return Ok(hits); }
+                    if !hits.is_empty() {
+                        return Ok(hits);
+                    }
                 }
                 Err(e) => {
                     tracing::debug!(provider = name, "search backend failed: {e:#}");
@@ -335,7 +453,9 @@ impl Sources {
                 }
             }
         }
-        if any_ok { return Ok(Vec::new()); }
+        if any_ok {
+            return Ok(Vec::new());
+        }
         anyhow::bail!("web search failed: {}", errors.join("; "))
     }
 }
@@ -344,28 +464,52 @@ fn dedupe(hits: Vec<SearchHit>, category: SearchCategory, limit: usize) -> Vec<S
     let mut seen = std::collections::HashSet::new();
     hits.into_iter()
         .filter_map(|mut h| {
-            if !http_url(&h.url) { return None; }
+            if !http_url(&h.url) {
+                return None;
+            }
             h.image_url = h.image_url.filter(|u| http_url(u));
             h.thumbnail_url = h.thumbnail_url.filter(|u| http_url(u));
-            if category == SearchCategory::Images && h.image_url.is_none() { return None; }
+            if category == SearchCategory::Images && h.image_url.is_none() {
+                return None;
+            }
             Some(h)
         })
-        .filter(|h| seen.insert(h.image_url.clone().unwrap_or_else(|| h.url.trim_end_matches('/').to_string())))
+        .filter(|h| {
+            seen.insert(
+                h.image_url
+                    .clone()
+                    .unwrap_or_else(|| h.url.trim_end_matches('/').to_string()),
+            )
+        })
         .take(limit)
         .collect()
 }
 
 fn strip_html(s: &str) -> String {
     static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]*>").unwrap());
-    TAG.replace_all(s, "").replace("&amp;", "&").replace("&#x27;", "'").replace("&quot;", "\"")
+    TAG.replace_all(s, "")
+        .replace("&amp;", "&")
+        .replace("&#x27;", "'")
+        .replace("&quot;", "\"")
 }
 
 /// `//duckduckgo.com/l/?uddg=<encoded>&rut=...` -> the real URL.
 pub fn unwrap_ddg_url(href: &str) -> Option<String> {
-    let abs = if href.starts_with("//") { format!("https:{href}") } else { href.to_string() };
-    let parsed = url::Url::parse(&abs).or_else(|_| url::Url::parse("https://duckduckgo.com").and_then(|b| b.join(href))).ok()?;
-    if !http_url(parsed.as_str()) { return None; }
-    if parsed.host_str().is_some_and(|h| h == "duckduckgo.com" || h.ends_with(".duckduckgo.com")) {
+    let abs = if href.starts_with("//") {
+        format!("https:{href}")
+    } else {
+        href.to_string()
+    };
+    let parsed = url::Url::parse(&abs)
+        .or_else(|_| url::Url::parse("https://duckduckgo.com").and_then(|b| b.join(href)))
+        .ok()?;
+    if !http_url(parsed.as_str()) {
+        return None;
+    }
+    if parsed
+        .host_str()
+        .is_some_and(|h| h == "duckduckgo.com" || h.ends_with(".duckduckgo.com"))
+    {
         let (_, target) = parsed.query_pairs().find(|(k, _)| k == "uddg")?;
         return http_url(&target).then(|| target.into_owned());
     }
@@ -385,16 +529,31 @@ pub fn parse_ddg_html(html: &str) -> Vec<SearchHit> {
         if classes.contains("result--ad") {
             continue;
         }
-        let Some(a) = r.select(&link).next() else { continue };
-        let Some(url) = a.value().attr("href").and_then(unwrap_ddg_url) else { continue };
+        let Some(a) = r.select(&link).next() else {
+            continue;
+        };
+        let Some(url) = a.value().attr("href").and_then(unwrap_ddg_url) else {
+            continue;
+        };
         if url.contains("duckduckgo.com/y.js") {
             continue;
         }
-        let title = a.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        let title = a
+            .text()
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         let snip = r
             .select(&snippet)
             .next()
-            .map(|s| s.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" "))
+            .map(|s| {
+                s.text()
+                    .collect::<String>()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
             .unwrap_or_default();
         out.push(SearchHit {
             title,
@@ -440,16 +599,25 @@ mod tests {
         assert_eq!(hits.len(), 2, "{hits:?}");
         assert_eq!(hits[0].url, "https://science.nasa.gov/mission/webb/");
         assert_eq!(hits[0].title, "James Webb Space Telescope - NASA Science");
-        assert!(hits[0].snippet.starts_with("The James Webb Space Telescope is the largest"));
-        assert_eq!(hits[1].url, "https://en.wikipedia.org/wiki/James_Webb_Space_Telescope");
+        assert!(
+            hits[0]
+                .snippet
+                .starts_with("The James Webb Space Telescope is the largest")
+        );
+        assert_eq!(
+            hits[1].url,
+            "https://en.wikipedia.org/wiki/James_Webb_Space_Telescope"
+        );
     }
 
     #[test]
     fn rejects_unsafe_redirects_and_images() {
         assert!(unwrap_ddg_url("//duckduckgo.com/l/?uddg=file%3A%2F%2F%2Fetc%2Fpasswd").is_none());
         assert!(unwrap_ddg_url("javascript:alert(1)").is_none());
-        assert_eq!(unwrap_ddg_url("https://evilduckduckgo.com/l/?uddg=https%3A%2F%2Fnasa.gov").unwrap(),
-            "https://evilduckduckgo.com/l/?uddg=https%3A%2F%2Fnasa.gov");
+        assert_eq!(
+            unwrap_ddg_url("https://evilduckduckgo.com/l/?uddg=https%3A%2F%2Fnasa.gov").unwrap(),
+            "https://evilduckduckgo.com/l/?uddg=https%3A%2F%2Fnasa.gov"
+        );
         let v = serde_json::json!({"results":[{"url":"file:///tmp/x","img_src":"https://a.com/i.png"},
             {"url":"https://a.com/p","img_src":"javascript:alert(1)"}]});
         assert!(parse_searxng(&v, "https://search.example", SearchCategory::Images).is_empty());
@@ -464,7 +632,10 @@ mod tests {
         let hits = parse_searxng(&v, "http://127.0.0.1:8888", SearchCategory::Images);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].image_url.as_deref(), Some("https://a.com/i.jpg"));
-        assert_eq!(hits[0].thumbnail_url.as_deref(), Some("http://127.0.0.1:8888/t.jpg"));
+        assert_eq!(
+            hits[0].thumbnail_url.as_deref(),
+            Some("http://127.0.0.1:8888/t.jpg")
+        );
         assert!(hits[0].snippet.contains("1920x1080"));
     }
 }

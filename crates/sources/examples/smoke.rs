@@ -8,7 +8,9 @@
 use std::path::Path;
 use std::time::Instant;
 
-use clipcut_core::{Asset, Candidate, Config, KeyPool, Paths, Progress, Tools, VisualKind, VisualPlan};
+use clipcut_core::{
+    Asset, Candidate, Config, KeyPool, Paths, Progress, Tools, VisualKind, VisualPlan,
+};
 use clipcut_sources::{SearchCategory, Sources, setup};
 use serde_json::json;
 
@@ -44,7 +46,12 @@ fn show_cands(c: &[Candidate]) {
             c.provider,
             c.title.chars().take(70).collect::<String>(),
             c.page_url,
-            c.media_url.as_deref().unwrap_or("-").chars().take(90).collect::<String>(),
+            c.media_url
+                .as_deref()
+                .unwrap_or("-")
+                .chars()
+                .take(90)
+                .collect::<String>(),
             match (c.width, c.height) {
                 (Some(w), Some(h)) => format!("{w}x{h}"),
                 _ => String::new(),
@@ -53,16 +60,32 @@ fn show_cands(c: &[Candidate]) {
     }
 }
 
-async fn fetch_first(s: &Sources, cands: &[Candidate], dest: &Path, stem: &str, window: Option<(f32, f32)>, quote: Option<&str>, tries: usize) -> bool {
+async fn fetch_first(
+    s: &Sources,
+    cands: &[Candidate],
+    dest: &Path,
+    stem: &str,
+    window: Option<(f32, f32)>,
+    quote: Option<&str>,
+    tries: usize,
+) -> bool {
     for (i, c) in cands.iter().take(tries).enumerate() {
         let t = Instant::now();
         match s.fetch(c, dest, stem, window, quote).await {
             Ok(a) => {
-                println!("  fetch #{i} ok in {:.1}s ({})", t.elapsed().as_secs_f32(), c.page_url);
+                println!(
+                    "  fetch #{i} ok in {:.1}s ({})",
+                    t.elapsed().as_secs_f32(),
+                    c.page_url
+                );
                 show_asset(dest, &a);
                 return true;
             }
-            Err(e) => println!("  fetch #{i} FAILED in {:.1}s ({}): {e:#}", t.elapsed().as_secs_f32(), c.page_url),
+            Err(e) => println!(
+                "  fetch #{i} FAILED in {:.1}s ({}): {e:#}",
+                t.elapsed().as_secs_f32(),
+                c.page_url
+            ),
         }
     }
     false
@@ -70,10 +93,18 @@ async fn fetch_first(s: &Sources, cands: &[Candidate], dest: &Path, stem: &str, 
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "info,clipcut_sources=debug".into())).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            std::env::var("RUST_LOG").unwrap_or_else(|_| "info,clipcut_sources=debug".into()),
+        )
+        .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let no_setup = args.iter().any(|a| a == "--no-setup");
-    let query = args.iter().find(|a| !a.starts_with("--")).cloned().unwrap_or_else(|| "James Webb telescope".into());
+    let query = args
+        .iter()
+        .find(|a| !a.starts_with("--"))
+        .cloned()
+        .unwrap_or_else(|| "James Webb telescope".into());
 
     let paths = Paths::resolve(None);
     paths.ensure()?;
@@ -106,13 +137,27 @@ async fn main() -> anyhow::Result<()> {
     }
 
     println!("== web_search {query:?}");
-    for cat in [SearchCategory::General, SearchCategory::News, SearchCategory::Images, SearchCategory::Videos] {
+    for cat in [
+        SearchCategory::General,
+        SearchCategory::News,
+        SearchCategory::Images,
+        SearchCategory::Videos,
+    ] {
         let t = Instant::now();
         match s.web_search(&query, cat, 8).await {
             Ok(h) => {
-                println!("  {cat:?}: {} hits in {:.1}s (engine {})", h.len(), t.elapsed().as_secs_f32(), h.first().map(|h| h.engine.as_str()).unwrap_or("-"));
+                println!(
+                    "  {cat:?}: {} hits in {:.1}s (engine {})",
+                    h.len(),
+                    t.elapsed().as_secs_f32(),
+                    h.first().map(|h| h.engine.as_str()).unwrap_or("-")
+                );
                 for h in h.iter().take(2) {
-                    println!("    - {} | {}", h.title.chars().take(70).collect::<String>(), h.url);
+                    println!(
+                        "    - {} | {}",
+                        h.title.chars().take(70).collect::<String>(),
+                        h.url
+                    );
                 }
             }
             Err(e) => println!("  {cat:?}: FAILED {e:#}"),
@@ -122,9 +167,22 @@ async fn main() -> anyhow::Result<()> {
     let topic_alts = ["JWST", "James Webb Space Telescope"];
     let mut by_kind = std::collections::HashMap::new();
     println!("== candidates");
-    for kind in [VisualKind::Youtube, VisualKind::Article, VisualKind::Meme, VisualKind::Gif, VisualKind::Image, VisualKind::Stock, VisualKind::Text] {
+    for kind in [
+        VisualKind::Youtube,
+        VisualKind::Article,
+        VisualKind::Meme,
+        VisualKind::Gif,
+        VisualKind::Image,
+        VisualKind::Stock,
+        VisualKind::Text,
+    ] {
         let p = match kind {
-            VisualKind::Meme => plan(kind, "mind blown", &[], json!({"meme": {"template": "Expanding Brain", "caption": "x"}})),
+            VisualKind::Meme => plan(
+                kind,
+                "mind blown",
+                &[],
+                json!({"meme": {"template": "Expanding Brain", "caption": "x"}}),
+            ),
             VisualKind::Gif => plan(kind, "mind blown", &["wow"], json!({})),
             VisualKind::Stock => plan(kind, "night sky stars", &["galaxy"], json!({})),
             _ => plan(kind, &query, &topic_alts, json!({})),
@@ -132,7 +190,11 @@ async fn main() -> anyhow::Result<()> {
         let t = Instant::now();
         match s.candidates(kind, &p, 6).await {
             Ok(c) => {
-                println!("  {kind:?}: {} candidates in {:.1}s", c.len(), t.elapsed().as_secs_f32());
+                println!(
+                    "  {kind:?}: {} candidates in {:.1}s",
+                    c.len(),
+                    t.elapsed().as_secs_f32()
+                );
                 show_cands(&c);
                 by_kind.insert(format!("{kind:?}"), c);
             }
@@ -152,7 +214,12 @@ async fn main() -> anyhow::Result<()> {
                 continue;
             }
         };
-        println!("  {} cues for {} in {:.1}s", cues.len(), c.page_url, t.elapsed().as_secs_f32());
+        println!(
+            "  {} cues for {} in {:.1}s",
+            cues.len(),
+            c.page_url,
+            t.elapsed().as_secs_f32()
+        );
         if cues.is_empty() {
             continue;
         }
@@ -161,7 +228,12 @@ async fn main() -> anyhow::Result<()> {
         }
         let quote = cues.get(cues.len() / 3).map(|q| q.text.clone());
         let window = s
-            .best_moment_heuristic(&cues, "the telescope sees the early universe in infrared", quote.as_deref(), 2.0)
+            .best_moment_heuristic(
+                &cues,
+                "the telescope sees the early universe in infrared",
+                quote.as_deref(),
+                2.0,
+            )
             .unwrap_or((30.0, 32.0));
         println!("  heuristic window {window:?} for quote {quote:?}");
         let w = (window.0, window.0 + 2.0);
@@ -180,9 +252,26 @@ async fn main() -> anyhow::Result<()> {
     for c in articles.iter().take(5) {
         // Quote: the first sentence of the search snippet, else the headline.
         let snippet = c.extra["snippet"].as_str().unwrap_or_default();
-        let quote: String = snippet.split(['.', '!', '?']).next().unwrap_or_default().split_whitespace().take(10).collect::<Vec<_>>().join(" ");
+        let quote: String = snippet
+            .split(['.', '!', '?'])
+            .next()
+            .unwrap_or_default()
+            .split_whitespace()
+            .take(10)
+            .collect::<Vec<_>>()
+            .join(" ");
         println!("  trying {} with quote {quote:?}", c.page_url);
-        if fetch_first(&s, std::slice::from_ref(c), &dest, "article", None, Some(&quote), 1).await {
+        if fetch_first(
+            &s,
+            std::slice::from_ref(c),
+            &dest,
+            "article",
+            None,
+            Some(&quote),
+            1,
+        )
+        .await
+        {
             art_ok = true;
             break;
         }
@@ -201,7 +290,11 @@ async fn main() -> anyhow::Result<()> {
 
     println!("== memes");
     match s.meme_templates().await {
-        Ok(t) => println!("  {} templates; first: {:?}", t.len(), t.first().map(|t| &t.name)),
+        Ok(t) => println!(
+            "  {} templates; first: {:?}",
+            t.len(),
+            t.first().map(|t| &t.name)
+        ),
         Err(e) => println!("  meme_templates FAILED {e:#}"),
     }
     fetch_first(&s, &get("Meme"), &dest, "meme", None, None, 2).await;

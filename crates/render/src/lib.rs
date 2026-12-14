@@ -120,7 +120,10 @@ impl Renderer {
         let control = std::sync::Arc::new(control::Control::default());
         let _cancel = control::CancelOnDrop(control.clone());
         let (project, dir) = (project.clone(), project_dir.to_path_buf());
-        let (accent, size) = (timeline.caption_style.accent, (timeline.width, timeline.height));
+        let (accent, size) = (
+            timeline.caption_style.accent,
+            (timeline.width, timeline.height),
+        );
         let (png, jpg) = (out_png.to_path_buf(), out_jpg.to_path_buf());
         tokio::task::spawn_blocking(move || {
             thumbnail::render(

@@ -8,14 +8,26 @@ use clipcut_core::tools::run;
 use crate::{SourceHealth, Sources};
 
 fn h(name: &str, ok: bool, detail: impl Into<String>) -> SourceHealth {
-    SourceHealth { name: name.into(), ok, detail: detail.into() }
+    SourceHealth {
+        name: name.into(),
+        ok,
+        detail: detail.into(),
+    }
 }
 
 async fn version_of(tool: Option<&Path>, name: &str, args: &[&str]) -> SourceHealth {
-    let Some(path) = tool else { return h(name, false, "not installed") };
+    let Some(path) = tool else {
+        return h(name, false, "not installed");
+    };
     match run(path, args, None, Duration::from_secs(20)).await {
         Ok(o) => {
-            let v = o.stdout.lines().next().unwrap_or_default().trim().to_string();
+            let v = o
+                .stdout
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_string();
             h(name, true, format!("{v} ({})", path.display()))
         }
         Err(e) => h(name, false, format!("{} fails: {e:#}", path.display())),
@@ -40,9 +52,23 @@ impl Sources {
             if crate::setup::searxng_json_ok(&self.http, &base).await {
                 h("searxng", true, format!("{base} answers JSON searches"))
             } else {
-                let reachable = self.http.get(&base).timeout(Duration::from_secs(5)).send().await.is_ok();
-                let why = if reachable { "reachable but the JSON format is disabled" } else { "not reachable" };
-                let fix = if self.config.search.manage_searxng { " (run setup to start the container)" } else { "" };
+                let reachable = self
+                    .http
+                    .get(&base)
+                    .timeout(Duration::from_secs(5))
+                    .send()
+                    .await
+                    .is_ok();
+                let why = if reachable {
+                    "reachable but the JSON format is disabled"
+                } else {
+                    "not reachable"
+                };
+                let fix = if self.config.search.manage_searxng {
+                    " (run setup to start the container)"
+                } else {
+                    ""
+                };
                 h("searxng", false, format!("{base} {why}{fix}"))
             }
         };
@@ -50,9 +76,20 @@ impl Sources {
             if !self.config.search.duckduckgo_fallback {
                 return h("duckduckgo", true, "fallback disabled in config");
             }
-            match tokio::time::timeout(Duration::from_secs(20), self.duckduckgo("james webb telescope", crate::SearchCategory::General)).await {
-                Ok(Ok(hits)) if !hits.is_empty() => h("duckduckgo", true, format!("{} results", hits.len())),
-                Ok(Ok(_)) => h("duckduckgo", false, "reachable but returned no results (rate limited?)"),
+            match tokio::time::timeout(
+                Duration::from_secs(20),
+                self.duckduckgo("james webb telescope", crate::SearchCategory::General),
+            )
+            .await
+            {
+                Ok(Ok(hits)) if !hits.is_empty() => {
+                    h("duckduckgo", true, format!("{} results", hits.len()))
+                }
+                Ok(Ok(_)) => h(
+                    "duckduckgo",
+                    false,
+                    "reachable but returned no results (rate limited?)",
+                ),
                 Ok(Err(e)) => h("duckduckgo", false, format!("{e:#}")),
                 Err(_) => h("duckduckgo", false, "timed out"),
             }
@@ -63,12 +100,24 @@ impl Sources {
         let (searxng, ddg, yt, chromium, ffmpeg) = tokio::join!(searxng, ddg, yt, chromium, ffmpeg);
         let js = match (&self.tools.deno, &self.tools.node) {
             (Some(d), _) => h("yt-dlp js runtime", true, format!("deno ({})", d.display())),
-            (None, Some(n)) => h("yt-dlp js runtime", true, format!("node ({}), passed via --js-runtimes", n.display())),
-            _ => h("yt-dlp js runtime", false, "neither deno nor node found; some YouTube formats will be missing"),
+            (None, Some(n)) => h(
+                "yt-dlp js runtime",
+                true,
+                format!("node ({}), passed via --js-runtimes", n.display()),
+            ),
+            _ => h(
+                "yt-dlp js runtime",
+                false,
+                "neither deno nor node found; some YouTube formats will be missing",
+            ),
         };
         let mut out = vec![searxng, ddg, yt, js, chromium, ffmpeg];
         for (service, fallback) in KEYED {
-            let detail = if self.keys.has(service) { "key configured".to_string() } else { format!("no key; using {fallback}") };
+            let detail = if self.keys.has(service) {
+                "key configured".to_string()
+            } else {
+                format!("no key; using {fallback}")
+            };
             out.push(h(&format!("{service} key"), true, detail));
         }
         out

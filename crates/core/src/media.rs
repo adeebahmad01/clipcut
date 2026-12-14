@@ -20,14 +20,25 @@ pub async fn probe(ffprobe: &Path, file: &Path) -> anyhow::Result<Probe> {
     let path = file.to_string_lossy();
     let out = run(
         ffprobe,
-        &["-v", "error", "-show_entries", "stream=codec_type,width,height,avg_frame_rate:format=duration", "-of", "json", &path],
+        &[
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,width,height,avg_frame_rate:format=duration",
+            "-of",
+            "json",
+            &path,
+        ],
         None,
         Duration::from_secs(30),
     )
     .await?;
     let v: serde_json::Value = serde_json::from_str(&out.stdout)?;
     let mut probe = Probe::default();
-    probe.duration_s = v["format"]["duration"].as_str().and_then(|d| d.parse().ok()).unwrap_or(0.0);
+    probe.duration_s = v["format"]["duration"]
+        .as_str()
+        .and_then(|d| d.parse().ok())
+        .unwrap_or(0.0);
     for s in v["streams"].as_array().into_iter().flatten() {
         match s["codec_type"].as_str() {
             Some("video") if !probe.has_video => {

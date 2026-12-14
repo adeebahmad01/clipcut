@@ -8,22 +8,33 @@ pub fn normalize_ws(text: &str) -> String {
 
 /// Spoken words: whitespace tokens containing at least one letter or digit.
 pub fn word_count(text: &str) -> usize {
-    text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count()
+    text.split_whitespace()
+        .filter(|w| w.chars().any(char::is_alphanumeric))
+        .count()
 }
 
 /// Lowercased letters and digits only, for fuzzy word comparison.
 pub fn norm_word(word: &str) -> String {
-    word.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    word.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// Normalized word sequence of a text (punctuation-only tokens dropped).
 pub fn norm_words(text: &str) -> Vec<String> {
-    text.split_whitespace().map(norm_word).filter(|w| !w.is_empty()).collect()
+    text.split_whitespace()
+        .map(norm_word)
+        .filter(|w| !w.is_empty())
+        .collect()
 }
 
 /// Keep at most `max` words.
 pub fn truncate_words(text: &str, max: usize) -> String {
-    text.split_whitespace().take(max).collect::<Vec<_>>().join(" ")
+    text.split_whitespace()
+        .take(max)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Truncate to `max` chars on a word boundary.
@@ -43,7 +54,11 @@ pub fn truncate_chars(text: &str, max: usize) -> String {
         }
         out.push_str(word);
     }
-    if out.is_empty() { text.chars().take(max).collect() } else { out }
+    if out.is_empty() {
+        text.chars().take(max).collect()
+    } else {
+        out
+    }
 }
 
 /// Remove markdown citation links the agents like to append, e.g.
@@ -60,7 +75,9 @@ pub fn strip_citations(text: &str) -> String {
             if let Some(end) = markdown_link_end(&chars, start) {
                 // Inline "[the study](url)" keeps its words; "[site.com](url)"
                 // and parenthesized links are citations and go away.
-                let close = (start + 1..end).find(|&k| chars[k] == ']').unwrap_or(start + 1);
+                let close = (start + 1..end)
+                    .find(|&k| chars[k] == ']')
+                    .unwrap_or(start + 1);
                 let label: String = chars[start + 1..close].iter().collect();
                 let looks_like_site = !label.contains(' ') && label.contains('.');
                 if !paren && !looks_like_site {
@@ -90,7 +107,9 @@ pub fn strip_citations(text: &str) -> String {
         out.push(chars[i]);
         i += 1;
     }
-    normalize_ws(&out.replace("**", "").replace("__", "")).replace(" .", ".").replace(" ,", ",")
+    normalize_ws(&out.replace("**", "").replace("__", ""))
+        .replace(" .", ".")
+        .replace(" ,", ",")
 }
 
 /// `[label](url)` starting at `start` ('['): index just past the ')'.
@@ -119,8 +138,15 @@ pub fn clean_narration(text: &str) -> String {
         let line = match line.split_once(':') {
             Some((label, rest))
                 if label.len() <= 12
-                    && ["narrator", "vo", "voiceover", "voice over", "script", "host"]
-                        .contains(&label.trim().to_lowercase().as_str()) =>
+                    && [
+                        "narrator",
+                        "vo",
+                        "voiceover",
+                        "voice over",
+                        "script",
+                        "host",
+                    ]
+                    .contains(&label.trim().to_lowercase().as_str()) =>
             {
                 rest.trim()
             }
@@ -144,7 +170,10 @@ pub fn clean_narration(text: &str) -> String {
     let out = normalize_ws(&out);
     let trimmed = out.trim_matches(|c| matches!(c, '"' | '“' | '”')).trim();
     // Only strip wrapping quotes when they are a balanced pair around everything.
-    if out.starts_with(['"', '“']) && out.ends_with(['"', '”']) && !trimmed.contains(['"', '“', '”']) {
+    if out.starts_with(['"', '“'])
+        && out.ends_with(['"', '”'])
+        && !trimmed.contains(['"', '“', '”'])
+    {
         trimmed.to_string()
     } else {
         out
@@ -156,9 +185,10 @@ const OPENERS: &[char] = &['"', '\'', '“', '‘', '(', '[', '«', '¿', '¡'];
 
 /// Abbreviations that never end a sentence when followed by a capitalized word.
 const ABBREVIATIONS: &[&str] = &[
-    "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "mt", "ft", "gen", "gov", "sen", "rep", "lt", "col", "capt",
-    "sgt", "rev", "hon", "pres", "vs", "v", "vol", "fig", "approx", "dept", "univ", "jan", "feb", "mar", "apr", "jun",
-    "jul", "aug", "sep", "sept", "oct", "nov", "dec", "al", "cf", "ca", "mx", "mme", "messrs", "est",
+    "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "mt", "ft", "gen", "gov", "sen", "rep",
+    "lt", "col", "capt", "sgt", "rev", "hon", "pres", "vs", "v", "vol", "fig", "approx", "dept",
+    "univ", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+    "al", "cf", "ca", "mx", "mme", "messrs", "est",
 ];
 
 /// Abbreviations that can also end a sentence ("…founded Apple Inc. It grew").
@@ -166,11 +196,77 @@ const ABBREVIATIONS: &[&str] = &[
 const SOFT_ABBREVIATIONS: &[&str] = &["inc", "ltd", "co", "corp", "llc", "bros"];
 
 const SENTENCE_STARTERS: &[&str] = &[
-    "a", "an", "and", "as", "at", "but", "by", "even", "every", "for", "from", "he", "her", "here", "his", "how", "i",
-    "if", "in", "it", "its", "it's", "just", "meanwhile", "most", "my", "no", "not", "now", "of", "on", "one", "or",
-    "our", "she", "so", "some", "that", "that's", "the", "their", "then", "there", "there's", "these", "they",
-    "this", "those", "to", "today", "we", "what", "when", "where", "which", "while", "who", "why", "with", "yet",
-    "you", "your", "yes", "still", "after", "before", "since", "until", "because", "nobody", "everyone",
+    "a",
+    "an",
+    "and",
+    "as",
+    "at",
+    "but",
+    "by",
+    "even",
+    "every",
+    "for",
+    "from",
+    "he",
+    "her",
+    "here",
+    "his",
+    "how",
+    "i",
+    "if",
+    "in",
+    "it",
+    "its",
+    "it's",
+    "just",
+    "meanwhile",
+    "most",
+    "my",
+    "no",
+    "not",
+    "now",
+    "of",
+    "on",
+    "one",
+    "or",
+    "our",
+    "she",
+    "so",
+    "some",
+    "that",
+    "that's",
+    "the",
+    "their",
+    "then",
+    "there",
+    "there's",
+    "these",
+    "they",
+    "this",
+    "those",
+    "to",
+    "today",
+    "we",
+    "what",
+    "when",
+    "where",
+    "which",
+    "while",
+    "who",
+    "why",
+    "with",
+    "yet",
+    "you",
+    "your",
+    "yes",
+    "still",
+    "after",
+    "before",
+    "since",
+    "until",
+    "because",
+    "nobody",
+    "everyone",
 ];
 
 fn is_starter(word: &str) -> bool {
@@ -187,13 +283,18 @@ fn is_starter(word: &str) -> bool {
 /// Does a sentence end after token `tok`, given the following token `next`?
 fn ends_sentence(tok: &str, next: &str) -> bool {
     let core = tok.trim_end_matches(CLOSERS);
-    let Some(last) = core.chars().last() else { return false };
+    let Some(last) = core.chars().last() else {
+        return false;
+    };
     if !matches!(last, '.' | '!' | '?' | '…') {
         return false;
     }
     // The next sentence must start with a capital, a digit, or an opener + capital.
     let next_core = next.trim_start_matches(OPENERS);
-    let starts = next_core.chars().next().is_some_and(|c| c.is_uppercase() || c.is_ascii_digit());
+    let starts = next_core
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit());
     if !starts {
         return false;
     }
@@ -215,7 +316,10 @@ fn ends_sentence(tok: &str, next: &str) -> bool {
     }
     // Dotted acronyms "U.S." / "e.g." and soft abbreviations: split only before
     // an obvious sentence starter.
-    let dotted = word.contains('.') && word.split('.').all(|p| p.chars().count() <= 2 && p.chars().all(char::is_alphabetic));
+    let dotted = word.contains('.')
+        && word
+            .split('.')
+            .all(|p| p.chars().count() <= 2 && p.chars().all(char::is_alphabetic));
     if dotted || SOFT_ABBREVIATIONS.contains(&lower.as_str()) {
         return is_starter(next);
     }
@@ -265,7 +369,11 @@ pub fn lcs_len(a: &[String], b: &[String]) -> usize {
     for x in a {
         let mut cur = vec![0usize; b.len() + 1];
         for (j, y) in b.iter().enumerate() {
-            cur[j + 1] = if x == y { prev[j] + 1 } else { prev[j + 1].max(cur[j]) };
+            cur[j + 1] = if x == y {
+                prev[j] + 1
+            } else {
+                prev[j + 1].max(cur[j])
+            };
         }
         prev = cur;
     }
@@ -284,71 +392,118 @@ mod tests {
 
     #[test]
     fn splits_basic_sentences() {
-        check("Octopuses have three hearts. Two pump blood to the gills! Why? Nobody knows…  Really.", &[
-            "Octopuses have three hearts.",
-            "Two pump blood to the gills!",
-            "Why?",
-            "Nobody knows…",
-            "Really.",
-        ]);
+        check(
+            "Octopuses have three hearts. Two pump blood to the gills! Why? Nobody knows…  Really.",
+            &[
+                "Octopuses have three hearts.",
+                "Two pump blood to the gills!",
+                "Why?",
+                "Nobody knows…",
+                "Really.",
+            ],
+        );
     }
 
     #[test]
     fn keeps_abbreviations_and_decimals() {
-        check("Dr. Jane Goodall spent 60 years in Gombe. It costs $3.5 billion. Prices rose 2.4% in the U.S. last year.", &[
-            "Dr. Jane Goodall spent 60 years in Gombe.",
-            "It costs $3.5 billion.",
-            "Prices rose 2.4% in the U.S. last year.",
-        ]);
-        check("J. K. Rowling wrote it. Mr. Smith agreed. No. 1 on the charts.", &[
-            "J. K. Rowling wrote it.",
-            "Mr. Smith agreed.",
-            "No. 1 on the charts.",
-        ]);
+        check(
+            "Dr. Jane Goodall spent 60 years in Gombe. It costs $3.5 billion. Prices rose 2.4% in the U.S. last year.",
+            &[
+                "Dr. Jane Goodall spent 60 years in Gombe.",
+                "It costs $3.5 billion.",
+                "Prices rose 2.4% in the U.S. last year.",
+            ],
+        );
+        check(
+            "J. K. Rowling wrote it. Mr. Smith agreed. No. 1 on the charts.",
+            &[
+                "J. K. Rowling wrote it.",
+                "Mr. Smith agreed.",
+                "No. 1 on the charts.",
+            ],
+        );
     }
 
     #[test]
     fn dotted_acronyms_split_only_before_starters() {
-        check("He moved to the U.S. The rest is history.", &["He moved to the U.S.", "The rest is history."]);
+        check(
+            "He moved to the U.S. The rest is history.",
+            &["He moved to the U.S.", "The rest is history."],
+        );
         check("The U.S. Navy built it.", &["The U.S. Navy built it."]);
-        check("It shipped at 9 a.m. Then it broke.", &["It shipped at 9 a.m.", "Then it broke."]);
-        check("Apple Inc. It grew. Acme Inc. Products sell.", &["Apple Inc.", "It grew.", "Acme Inc. Products sell."]);
+        check(
+            "It shipped at 9 a.m. Then it broke.",
+            &["It shipped at 9 a.m.", "Then it broke."],
+        );
+        check(
+            "Apple Inc. It grew. Acme Inc. Products sell.",
+            &["Apple Inc.", "It grew.", "Acme Inc. Products sell."],
+        );
     }
 
     #[test]
     fn handles_quotes_and_lowercase_continuations() {
-        check("He said \"stop.\" Then he left. Wait... what happened?", &[
-            "He said \"stop.\"",
-            "Then he left.",
-            "Wait... what happened?",
-        ]);
-        check("“Is it real?” she asked. Yes.", &["“Is it real?” she asked.", "Yes."]);
+        check(
+            "He said \"stop.\" Then he left. Wait... what happened?",
+            &[
+                "He said \"stop.\"",
+                "Then he left.",
+                "Wait... what happened?",
+            ],
+        );
+        check(
+            "“Is it real?” she asked. Yes.",
+            &["“Is it real?” she asked.", "Yes."],
+        );
         check("", &[]);
         check("no punctuation at all", &["no punctuation at all"]);
     }
 
     #[test]
     fn cleans_narration() {
-        assert_eq!(clean_narration("Narrator: Octopuses have *three* hearts.\n\n[beat] Wild."), "Octopuses have three hearts. Wild.");
-        assert_eq!(clean_narration("\"Octopuses have three hearts.\""), "Octopuses have three hearts.");
-        assert_eq!(clean_narration("\"Stop,\" he said. \"Now.\""), "\"Stop,\" he said. \"Now.\"");
-        assert_eq!(clean_narration("## Script\nThey \"swim\" fast."), "Script They \"swim\" fast.");
+        assert_eq!(
+            clean_narration("Narrator: Octopuses have *three* hearts.\n\n[beat] Wild."),
+            "Octopuses have three hearts. Wild."
+        );
+        assert_eq!(
+            clean_narration("\"Octopuses have three hearts.\""),
+            "Octopuses have three hearts."
+        );
+        assert_eq!(
+            clean_narration("\"Stop,\" he said. \"Now.\""),
+            "\"Stop,\" he said. \"Now.\""
+        );
+        assert_eq!(
+            clean_narration("## Script\nThey \"swim\" fast."),
+            "Script They \"swim\" fast."
+        );
     }
 
     #[test]
     fn strips_citations() {
         assert_eq!(
-            strip_citations("Octopuses have three hearts ([nhm.ac.uk](https://www.nhm.ac.uk/x)). Blue blood [2]."),
+            strip_citations(
+                "Octopuses have three hearts ([nhm.ac.uk](https://www.nhm.ac.uk/x)). Blue blood [2]."
+            ),
             "Octopuses have three hearts. Blue blood."
         );
-        assert_eq!(strip_citations("See [the study](https://a.b/c) now"), "See the study now");
-        assert_eq!(strip_citations("Blue blood [nasa.gov](https://nasa.gov/x)."), "Blue blood.");
+        assert_eq!(
+            strip_citations("See [the study](https://a.b/c) now"),
+            "See the study now"
+        );
+        assert_eq!(
+            strip_citations("Blue blood [nasa.gov](https://nasa.gov/x)."),
+            "Blue blood."
+        );
     }
 
     #[test]
     fn counts_and_truncates() {
         assert_eq!(word_count("Three hearts — nine brains, 1 octopus."), 6);
-        assert_eq!(truncate_chars("Why octopuses have three hearts and blue blood", 20), "Why octopuses have");
+        assert_eq!(
+            truncate_chars("Why octopuses have three hearts and blue blood", 20),
+            "Why octopuses have"
+        );
         assert!(prefix_overlap("Your heart beats. Theirs stops.", "Your heart beats.") > 0.99);
     }
 }

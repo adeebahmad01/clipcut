@@ -342,9 +342,7 @@ pub fn parse_reset_time(text: &str) -> Option<DateTime<Utc>> {
             if i - start <= 2 {
                 let hour_str = &lower[start..i];
                 let min_str = &lower[i + 1..i + 3];
-                if let (Ok(mut hour), Ok(min)) =
-                    (hour_str.parse::<u32>(), min_str.parse::<u32>())
-                {
+                if let (Ok(mut hour), Ok(min)) = (hour_str.parse::<u32>(), min_str.parse::<u32>()) {
                     if min < 60 {
                         let mut rest = &lower[i + 3..];
                         if rest.starts_with(':')

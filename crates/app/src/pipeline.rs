@@ -294,9 +294,7 @@ async fn run_stages(state: &AppState, id: &str, stages: &[Stage]) -> anyhow::Res
                 clipcut_llm::LlmErrorKind::RateLimit => {
                     Some(clipcut_core::model::StageErrorKind::RateLimit)
                 }
-                clipcut_llm::LlmErrorKind::Auth => {
-                    Some(clipcut_core::model::StageErrorKind::Auth)
-                }
+                clipcut_llm::LlmErrorKind::Auth => Some(clipcut_core::model::StageErrorKind::Auth),
                 clipcut_llm::LlmErrorKind::Timeout => {
                     Some(clipcut_core::model::StageErrorKind::Timeout)
                 }
@@ -563,10 +561,9 @@ async fn run_stage(
                         width,
                         height,
                     }),
-                    Err(e) => progress.warn(format!(
-                        "The {} version failed: {e:#}",
-                        format.ratio()
-                    )),
+                    Err(e) => {
+                        progress.warn(format!("The {} version failed: {e:#}", format.ratio()))
+                    }
                 }
             }
             let output = RenderOutput {
@@ -1146,7 +1143,9 @@ where
         let jitter = uuid::Uuid::new_v4().as_u128() as u16 as f32 / f32::from(u16::MAX);
         let delay = delay.mul_f32(0.75 + 0.5 * jitter);
         match &result {
-            Err(e) if clipcut_sources::is_transient(e) && retries.spent + delay < retries.budget => {
+            Err(e)
+                if clipcut_sources::is_transient(e) && retries.spent + delay < retries.budget =>
+            {
                 on_retry(format!("Retrying ({}/{tries}): {e:#}", n + 2));
             }
             _ => break,

@@ -24,7 +24,7 @@ use serde_json::Value;
 
 pub use beats::BeatRepair;
 use runner::{Call, Rejection, Tooling};
-pub use runner::{classify, parse_reset_time, LlmError, LlmErrorKind, Provider};
+pub use runner::{LlmError, LlmErrorKind, Provider, classify, parse_reset_time};
 use text::{
     clean_narration, normalize_ws, split_sentences, strip_citations, truncate_chars,
     truncate_words, word_count,
@@ -718,7 +718,11 @@ impl Llm {
             secs(min_s),
             secs(max_s),
             video_end / 60.0,
-            if abridged { " (abridged transcript)" } else { "" }
+            if abridged {
+                " (abridged transcript)"
+            } else {
+                ""
+            }
         ));
         // Keep the best answer that was only short of `count`, in case every
         // strict attempt fails.
@@ -1274,7 +1278,9 @@ fn highlight_bounds(count: usize, min_s: f32, max_s: f32) -> (usize, f32, f32) {
 fn timed_cues(cues: &[CaptionCue]) -> Vec<&CaptionCue> {
     let mut out: Vec<&CaptionCue> = cues
         .iter()
-        .filter(|c| c.start_s.is_finite() && c.end_s.is_finite() && 0.0 <= c.start_s && c.start_s <= c.end_s)
+        .filter(|c| {
+            c.start_s.is_finite() && c.end_s.is_finite() && 0.0 <= c.start_s && c.start_s <= c.end_s
+        })
         .collect();
     out.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
     out
@@ -1284,7 +1290,8 @@ fn timed_cues(cues: &[CaptionCue]) -> Vec<&CaptionCue> {
 /// when they fit, else ~8-15 s merged lines, else evenly spaced stretches of
 /// merged lines with the gaps marked. Returns (text, abridged).
 fn highlight_transcript(cues: &[&CaptionCue], budget: usize, max_s: f32) -> (String, bool) {
-    let line = |(s, e, t): &(f32, f32, String)| format!("[{s:.1}-{e:.1}] {}", truncate_chars(t, 600));
+    let line =
+        |(s, e, t): &(f32, f32, String)| format!("[{s:.1}-{e:.1}] {}", truncate_chars(t, 600));
     let size = |lines: &[String]| lines.iter().map(|l| l.len() + 1).sum::<usize>();
     let mut raw: Vec<(f32, f32, String)> = Vec::new();
     for c in cues {
@@ -1395,7 +1402,13 @@ fn snap_end(cues: &[&CaptionCue], t: f32) -> f32 {
 
 /// Snap a window to caption bounds, then fit it to `min_s..=max_s` along cue
 /// ends. `None` if it stays shorter than `min_s - 1`.
-fn fit_window(cues: &[&CaptionCue], start: f32, end: f32, min_s: f32, max_s: f32) -> Option<(f32, f32)> {
+fn fit_window(
+    cues: &[&CaptionCue],
+    start: f32,
+    end: f32,
+    min_s: f32,
+    max_s: f32,
+) -> Option<(f32, f32)> {
     let start = snap_start(cues, start);
     let mut end = snap_end(cues, end).max(start);
     let ends = || cues.iter().map(|c| c.end_s);
@@ -1439,7 +1452,10 @@ fn headline(text: &str, words: usize, max_chars: usize) -> String {
     let dash = |c: char| matches!(c, '-' | '–' | '—' | '>' | '•') || c.is_whitespace();
     let text = normalize_ws(text);
     // Caption speaker marks (">>", "-") are not words.
-    let short = truncate_chars(&truncate_words(text.trim_start_matches(dash), words), max_chars);
+    let short = truncate_chars(
+        &truncate_words(text.trim_start_matches(dash), words),
+        max_chars,
+    );
     let short = short.trim_end_matches(|c: char| matches!(c, ',' | ';' | ':') || dash(c));
     let mut chars = short.chars();
     match chars.next() {
@@ -1496,7 +1512,9 @@ pub fn parse_highlights(
         let n = i + 1;
         let (start, end) = (m.start as f32, m.end as f32);
         if !start.is_finite() || !end.is_finite() || end <= start {
-            problems.push(format!("moment {n} needs finite times with end after start"));
+            problems.push(format!(
+                "moment {n} needs finite times with end after start"
+            ));
             continue;
         }
         if start >= video_end || end <= 0.0 {
@@ -1505,14 +1523,18 @@ pub fn parse_highlights(
             ));
             continue;
         }
-        let Some((start, end)) = fit_window(&cues, start.max(0.0), end.min(video_end), min_s, max_s)
+        let Some((start, end)) =
+            fit_window(&cues, start.max(0.0), end.min(video_end), min_s, max_s)
         else {
             problems.push(format!(
                 "moment {n} is shorter than {min_s:.0} s once aligned to the captions"
             ));
             continue;
         };
-        if let Some(h) = out.iter().find(|h| overlap((h.start_s, h.end_s), (start, end)) > 1.0) {
+        if let Some(h) = out
+            .iter()
+            .find(|h| overlap((h.start_s, h.end_s), (start, end)) > 1.0)
+        {
             problems.push(format!(
                 "moment {n} ({start:.1}-{end:.1} s) overlaps an earlier one ({:.1}-{:.1} s)",
                 h.start_s, h.end_s
@@ -1520,7 +1542,10 @@ pub fn parse_highlights(
             continue;
         }
         let mut title = truncate_chars(clean_field(&m.title).trim_matches(quotes), 80);
-        let hook = truncate_chars(&truncate_words(clean_field(&m.hook).trim_matches(quotes), 8), 60);
+        let hook = truncate_chars(
+            &truncate_words(clean_field(&m.hook).trim_matches(quotes), 8),
+            60,
+        );
         let mut hook = headline(&hook, 8, 60);
         if title.is_empty() {
             title = if hook.is_empty() {
@@ -1544,7 +1569,11 @@ pub fn parse_highlights(
     if out.is_empty() {
         return Err(Rejection::Invalid(format!(
             "no usable moments ({}); return non-overlapping moments of {min_s:.0}-{max_s:.0} s inside 0-{video_end:.1} s, in seconds",
-            if problems.is_empty() { "the list was empty".into() } else { problems.join("; ") }
+            if problems.is_empty() {
+                "the list was empty".into()
+            } else {
+                problems.join("; ")
+            }
         )));
     }
     // A typical clip every two clip lengths; short videos need fewer.
@@ -1554,7 +1583,11 @@ pub fn parse_highlights(
         return Err(Rejection::Invalid(format!(
             "only {} of the {need} requested moments are usable ({}); return {need} non-overlapping moments of {min_s:.0}-{max_s:.0} s inside 0-{video_end:.1} s",
             out.len(),
-            if problems.is_empty() { format!("the list had {returned}") } else { problems.join("; ") }
+            if problems.is_empty() {
+                format!("the list had {returned}")
+            } else {
+                problems.join("; ")
+            }
         )));
     }
     Ok(out)
@@ -1565,11 +1598,18 @@ pub fn parse_highlights(
 fn density_score(spoken: &str, seconds: f32) -> f32 {
     let words = text::norm_words(spoken);
     let attention = ["secret", "never", "always", "mistake", "why", "how"];
-    let hits = words.iter().filter(|w| attention.contains(&w.as_str())).count();
+    let hits = words
+        .iter()
+        .filter(|w| attention.contains(&w.as_str()))
+        .count();
     words.len() as f32 / seconds.max(1.0)
         + 0.15 * spoken.matches('?').count().min(3) as f32
         + 0.1 * spoken.matches('!').count().min(3) as f32
-        + if spoken.chars().any(|c| c.is_ascii_digit()) { 0.2 } else { 0.0 }
+        + if spoken.chars().any(|c| c.is_ascii_digit()) {
+            0.2
+        } else {
+            0.0
+        }
         + 0.15 * hits.min(4) as f32
 }
 
@@ -1577,7 +1617,12 @@ fn density_score(spoken: &str, seconds: f32) -> f32 {
 /// non-overlapping stretches of ~`(min_s + max_s) / 2` seconds, best first.
 /// Skips the first and last 30 s of videos over 5 minutes. Empty when no
 /// stretch reaches `min_s`.
-pub fn heuristic_highlights(cues: &[CaptionCue], count: usize, min_s: f32, max_s: f32) -> Vec<Highlight> {
+pub fn heuristic_highlights(
+    cues: &[CaptionCue],
+    count: usize,
+    min_s: f32,
+    max_s: f32,
+) -> Vec<Highlight> {
     let (count, min_s, max_s) = highlight_bounds(count, min_s, max_s);
     let cues = timed_cues(cues);
     let Some(video_end) = cues.iter().map(|c| c.end_s).reduce(f32::max) else {
@@ -1599,7 +1644,9 @@ pub fn heuristic_highlights(cues: &[CaptionCue], count: usize, min_s: f32, max_s
         }
         // Only cues that can fall inside this window matter.
         let near = &cues[i..i + cues[i..].partition_point(|n| n.start_s <= c.start_s + max_s)];
-        let Some((start, end)) = fit_window(near, c.start_s, (c.start_s + target).min(hi), min_s, max_s) else {
+        let Some((start, end)) =
+            fit_window(near, c.start_s, (c.start_s + target).min(hi), min_s, max_s)
+        else {
             continue;
         };
         if end > hi + TIME_EPS {
@@ -1617,7 +1664,10 @@ pub fn heuristic_highlights(cues: &[CaptionCue], count: usize, min_s: f32, max_s
         if out.len() == count {
             break;
         }
-        if out.iter().any(|h| overlap((h.start_s, h.end_s), (start, end)) > TIME_EPS) {
+        if out
+            .iter()
+            .any(|h| overlap((h.start_s, h.end_s), (start, end)) > TIME_EPS)
+        {
             continue;
         }
         out.push(Highlight {
@@ -1944,7 +1994,10 @@ mod tests {
     fn highlight_bounds_are_sane() {
         assert_eq!(highlight_bounds(0, 1.0, 500.0), (1, 5.0, 180.0));
         assert_eq!(highlight_bounds(20, 90.0, 30.0), (8, 30.0, 90.0));
-        assert_eq!(highlight_bounds(3, f32::NAN, f32::INFINITY), (3, 15.0, 60.0));
+        assert_eq!(
+            highlight_bounds(3, f32::NAN, f32::INFINITY),
+            (3, 15.0, 60.0)
+        );
     }
 
     #[test]
@@ -1985,9 +2038,26 @@ mod tests {
         // to the last cue end within 60 s. Partly before 0: clamped.
         assert_eq!(spans(&h), [(30.0, 51.0), (90.0, 150.0), (0.0, 27.0)]);
         // Can't reach the minimum before the video ends: dropped.
-        let h = parse_highlights(moments(&[(590.0, 595.0), (30.0, 60.0)]), true, &cues, 2, 20.0, 60.0).unwrap();
+        let h = parse_highlights(
+            moments(&[(590.0, 595.0), (30.0, 60.0)]),
+            true,
+            &cues,
+            2,
+            20.0,
+            60.0,
+        )
+        .unwrap();
         assert_eq!(spans(&h), [(30.0, 60.0)]);
-        for h in parse_highlights(moments(&[(10.0, 11.0), (100.0, 110.0)]), true, &cues, 2, 5.0, 8.0).unwrap() {
+        for h in parse_highlights(
+            moments(&[(10.0, 11.0), (100.0, 110.0)]),
+            true,
+            &cues,
+            2,
+            5.0,
+            8.0,
+        )
+        .unwrap()
+        {
             assert!((4.0..=8.0).contains(&(h.end_s - h.start_s)), "{h:?}");
         }
     }
@@ -2018,7 +2088,14 @@ mod tests {
             Err(Rejection::Invalid(_))
         ));
         assert!(matches!(
-            parse_highlights(json!({"moments":[{"start":"0:30","end":60,"title":"t","hook":"h","reason":"r"}]}), true, &cues, 1, 20.0, 60.0),
+            parse_highlights(
+                json!({"moments":[{"start":"0:30","end":60,"title":"t","hook":"h","reason":"r"}]}),
+                true,
+                &cues,
+                1,
+                20.0,
+                60.0
+            ),
             Err(Rejection::Invalid(_))
         ));
         assert!(matches!(
@@ -2030,19 +2107,36 @@ mod tests {
     #[test]
     fn highlights_cap_count_and_strictness() {
         let cues = cues3(400);
-        let many: Vec<(f64, f64)> = (0..10).map(|k| (120.0 * k as f64, 120.0 * k as f64 + 30.0)).collect();
+        let many: Vec<(f64, f64)> = (0..10)
+            .map(|k| (120.0 * k as f64, 120.0 * k as f64 + 30.0))
+            .collect();
         let h = parse_highlights(moments(&many), false, &cues, 2, 20.0, 60.0).unwrap();
         assert_eq!(spans(&h), [(0.0, 30.0), (120.0, 150.0)]);
-        assert_eq!(parse_highlights(moments(&many), false, &cues, 50, 20.0, 60.0).unwrap().len(), 8);
+        assert_eq!(
+            parse_highlights(moments(&many), false, &cues, 50, 20.0, 60.0)
+                .unwrap()
+                .len(),
+            8
+        );
         // Strict mode wants as many as the video can hold; lenient takes fewer.
         let one = moments(&[(30.0, 60.0)]);
         assert!(matches!(
             parse_highlights(one.clone(), false, &cues, 3, 20.0, 60.0),
             Err(Rejection::Invalid(_))
         ));
-        assert_eq!(parse_highlights(one.clone(), true, &cues, 3, 20.0, 60.0).unwrap().len(), 1);
+        assert_eq!(
+            parse_highlights(one.clone(), true, &cues, 3, 20.0, 60.0)
+                .unwrap()
+                .len(),
+            1
+        );
         // A 2-minute video only has room for one.
-        assert_eq!(parse_highlights(one, false, &cues3(40), 3, 20.0, 60.0).unwrap().len(), 1);
+        assert_eq!(
+            parse_highlights(one, false, &cues3(40), 3, 20.0, 60.0)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -2053,7 +2147,11 @@ mod tests {
             {"start": 90, "end": 120, "title": "Why octopuses have three hearts", "hook": "  ", "reason": "It explains itself."},
         ]});
         let h = parse_highlights(v, false, &cues, 2, 20.0, 60.0).unwrap();
-        assert!(h[0].title.starts_with("A very long title"), "{}", h[0].title);
+        assert!(
+            h[0].title.starts_with("A very long title"),
+            "{}",
+            h[0].title
+        );
         assert!(h[0].title.chars().count() <= 80);
         assert_eq!(h[0].hook, "One two three four five six seven eight");
         assert!(h[0].reason.chars().count() <= 200);
@@ -2072,7 +2170,9 @@ mod tests {
         let (text, abridged) = highlight_transcript(&timed, 13_000, 60.0);
         assert!(!abridged && text.len() <= 13_000);
         assert!(text.lines().count() < 200, "merged into ~8-15 s lines");
-        assert!(text.contains("[0.0-9.0] Line 0 says something. Line 1 says something. Line 2 says something."));
+        assert!(text.contains(
+            "[0.0-9.0] Line 0 says something. Line 1 says something. Line 2 says something."
+        ));
         let (text, abridged) = highlight_transcript(&timed, 5_000, 60.0);
         assert!(abridged && text.len() <= 5_000);
         assert!(text.contains("omitted"));
@@ -2091,7 +2191,11 @@ mod tests {
                 start_s: 3.0 * i as f32,
                 end_s: 3.0 * i as f32 + 3.0,
                 text: if (200..214).contains(&i) {
-                    ["Why do you never make this one mistake twice?", "It costs 3 lives every single year!"][i % 2].into()
+                    [
+                        "Why do you never make this one mistake twice?",
+                        "It costs 3 lives every single year!",
+                    ][i % 2]
+                        .into()
                 } else {
                     [">> um yeah", "uh right", "so okay", "hmm well"][i % 4].into()
                 },
@@ -2109,7 +2213,10 @@ mod tests {
             assert!(!a.title.is_empty() && a.title.chars().count() <= 70);
             assert!(word_count(&a.hook) <= 5);
             for b in &h[i + 1..] {
-                assert!(overlap((a.start_s, a.end_s), (b.start_s, b.end_s)) <= TIME_EPS, "{a:?} {b:?}");
+                assert!(
+                    overlap((a.start_s, a.end_s), (b.start_s, b.end_s)) <= TIME_EPS,
+                    "{a:?} {b:?}"
+                );
             }
         }
         let h = heuristic_highlights(&cues, 50, 20.0, 60.0);

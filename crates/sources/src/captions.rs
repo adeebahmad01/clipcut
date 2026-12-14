@@ -8,22 +8,31 @@ use regex::Regex;
 
 use crate::util::{content_words, words};
 
-static TS_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<(\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}>").unwrap());
+static TS_TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<(\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}>").unwrap());
 static ANY_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]*>").unwrap());
 
 fn parse_ts(s: &str) -> Option<f32> {
     let s = s.trim().replace(',', ".");
     let parts: Vec<&str> = s.split(':').collect();
-    if parts.iter().any(|p| p.is_empty() || p.chars().any(|c| !c.is_ascii_digit() && c != '.')) {
+    if parts
+        .iter()
+        .any(|p| p.is_empty() || p.chars().any(|c| !c.is_ascii_digit() && c != '.'))
+    {
         return None;
     }
     let (h, m, sec) = match parts.as_slice() {
-        [h, m, s] => (h.parse::<u32>().ok()? as f32, m.parse::<u32>().ok()? as f32, s.parse::<f32>().ok()?),
+        [h, m, s] => (
+            h.parse::<u32>().ok()? as f32,
+            m.parse::<u32>().ok()? as f32,
+            s.parse::<f32>().ok()?,
+        ),
         [m, s] => (0.0, m.parse::<u32>().ok()? as f32, s.parse::<f32>().ok()?),
         _ => return None,
     };
     let result = h * 3600.0 + m * 60.0 + sec;
-    (m < 60.0 && (0.0..60.0).contains(&sec) && result.is_finite() && result <= 86_400.0).then_some(result)
+    (m < 60.0 && (0.0..60.0).contains(&sec) && result.is_finite() && result <= 86_400.0)
+        .then_some(result)
 }
 
 fn decode_entities(s: &str) -> String {
@@ -38,7 +47,10 @@ fn decode_entities(s: &str) -> String {
 
 fn clean_line(line: &str) -> String {
     let no_tags = ANY_TAG.replace_all(line, "");
-    decode_entities(&no_tags).split_whitespace().collect::<Vec<_>>().join(" ")
+    decode_entities(&no_tags)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 struct RawCue {
@@ -54,7 +66,9 @@ fn raw_cues(src: &str) -> Vec<RawCue> {
     while let Some(line) = lines.next() {
         if line == "STYLE" || line == "REGION" || line == "NOTE" || line.starts_with("NOTE ") {
             for next in lines.by_ref() {
-                if next.trim().is_empty() { break; }
+                if next.trim().is_empty() {
+                    break;
+                }
             }
             continue;
         }
@@ -63,9 +77,16 @@ fn raw_cues(src: &str) -> Vec<RawCue> {
         }
         let mut parts = line.splitn(2, "-->");
         let start = parts.next().and_then(parse_ts);
-        let end = parts.next().and_then(|rest| rest.split_whitespace().next()).and_then(parse_ts);
-        let (Some(start), Some(end)) = (start, end) else { continue };
-        if end <= start { continue; }
+        let end = parts
+            .next()
+            .and_then(|rest| rest.split_whitespace().next())
+            .and_then(parse_ts);
+        let (Some(start), Some(end)) = (start, end) else {
+            continue;
+        };
+        if end <= start {
+            continue;
+        }
         let mut text = Vec::new();
         while let Some(next) = lines.peek() {
             // YouTube sometimes emits a space-only first line before the
@@ -81,9 +102,15 @@ fn raw_cues(src: &str) -> Vec<RawCue> {
             lines.next();
         }
         if text.iter().map(String::len).sum::<usize>() <= 16_384 {
-            out.push(RawCue { start, end, lines: text });
+            out.push(RawCue {
+                start,
+                end,
+                lines: text,
+            });
         }
-        if out.len() >= 25_000 { break; }
+        if out.len() >= 25_000 {
+            break;
+        }
     }
     out.sort_by(|a, b| a.start.total_cmp(&b.start));
     out
@@ -95,9 +122,13 @@ fn raw_cues(src: &str) -> Vec<RawCue> {
 /// new one (with `<00:00:01.234><c> word</c>` timing tags) and 10 ms cues
 /// re-show the settled line. Only the newest line of each real cue is kept.
 pub fn parse_vtt(src: &str) -> Vec<CaptionCue> {
-    if src.len() > 4 * 1024 * 1024 { return Vec::new(); }
+    if src.len() > 4 * 1024 * 1024 {
+        return Vec::new();
+    }
     let raw = raw_cues(src);
-    let rolling = raw.iter().any(|c| c.lines.iter().any(|l| TS_TAG.is_match(l)));
+    let rolling = raw
+        .iter()
+        .any(|c| c.lines.iter().any(|l| TS_TAG.is_match(l)));
     let mut out: Vec<CaptionCue> = Vec::new();
     if rolling {
         let mut last_text = String::new();
@@ -105,7 +136,9 @@ pub fn parse_vtt(src: &str) -> Vec<CaptionCue> {
             if cue.end - cue.start <= 0.05 {
                 continue;
             }
-            let Some(line) = cue.lines.iter().rev().find(|l| !clean_line(l).is_empty()) else { continue };
+            let Some(line) = cue.lines.iter().rev().find(|l| !clean_line(l).is_empty()) else {
+                continue;
+            };
             let text = clean_line(line);
             if text == last_text && out.last().is_some_and(|c| cue.start <= c.end_s + 0.2) {
                 continue;
@@ -118,17 +151,28 @@ pub fn parse_vtt(src: &str) -> Vec<CaptionCue> {
                     prev.end_s = start.max(prev.start_s);
                 }
             }
-            out.push(CaptionCue { start_s: start, end_s: end, text: text.clone() });
+            out.push(CaptionCue {
+                start_s: start,
+                end_s: end,
+                text: text.clone(),
+            });
             last_text = text;
         }
     } else {
         let mut prev_lines: Vec<String> = Vec::new();
         for cue in &raw {
-            let lines: Vec<String> = cue.lines.iter().map(|l| clean_line(l)).filter(|l| !l.is_empty()).collect();
+            let lines: Vec<String> = cue
+                .lines
+                .iter()
+                .map(|l| clean_line(l))
+                .filter(|l| !l.is_empty())
+                .collect();
             // Drop leading lines repeated from the previous cue (rolling without tags).
             let mut skip = 0;
-            while skip < lines.len() && prev_lines.contains(&lines[skip])
-                && out.last().is_some_and(|c| cue.start <= c.end_s + 0.2) {
+            while skip < lines.len()
+                && prev_lines.contains(&lines[skip])
+                && out.last().is_some_and(|c| cue.start <= c.end_s + 0.2)
+            {
                 skip += 1;
             }
             let fresh = &lines[skip..];
@@ -148,7 +192,11 @@ pub fn parse_vtt(src: &str) -> Vec<CaptionCue> {
                     continue;
                 }
             }
-            out.push(CaptionCue { start_s: cue.start, end_s: cue.end, text });
+            out.push(CaptionCue {
+                start_s: cue.start,
+                end_s: cue.end,
+                text,
+            });
         }
     }
     out.retain(|c| c.end_s > c.start_s && !c.text.trim().is_empty());
@@ -157,21 +205,37 @@ pub fn parse_vtt(src: &str) -> Vec<CaptionCue> {
 
 /// Keyword-overlap sliding window. Quote words weigh 3, quote word pairs in
 /// order add 2, beat words weigh 1. Returns `(start, start + clip_seconds)`.
-pub fn best_moment(cues: &[CaptionCue], beat_text: &str, quote: Option<&str>, clip_seconds: f32) -> Option<(f32, f32)> {
+pub fn best_moment(
+    cues: &[CaptionCue],
+    beat_text: &str,
+    quote: Option<&str>,
+    clip_seconds: f32,
+) -> Option<(f32, f32)> {
     if cues.is_empty() || !clip_seconds.is_finite() {
         return None;
     }
     let clip = clip_seconds.clamp(1.0, 3.0);
-    let mut cues: Vec<_> = cues.iter().filter(|c|
-        c.start_s.is_finite() && c.end_s.is_finite() && c.start_s >= 0.0 && c.end_s > c.start_s
-        && !c.text.trim().is_empty()).collect();
-    cues.sort_by(|a,b| a.start_s.total_cmp(&b.start_s));
+    let mut cues: Vec<_> = cues
+        .iter()
+        .filter(|c| {
+            c.start_s.is_finite()
+                && c.end_s.is_finite()
+                && c.start_s >= 0.0
+                && c.end_s > c.start_s
+                && !c.text.trim().is_empty()
+        })
+        .collect();
+    cues.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
     let last_end = cues.iter().map(|c| c.end_s).max_by(f32::total_cmp)?;
-    if last_end < clip { return None; }
+    if last_end < clip {
+        return None;
+    }
     let quote_words: Vec<String> = quote.map(content_words).unwrap_or_default();
     let quote_all: Vec<String> = quote.map(words).unwrap_or_default();
-    let quote_pairs: Vec<(String, String)> =
-        quote_all.windows(2).map(|w| (w[0].clone(), w[1].clone())).collect();
+    let quote_pairs: Vec<(String, String)> = quote_all
+        .windows(2)
+        .map(|w| (w[0].clone(), w[1].clone()))
+        .collect();
     let beat_words: Vec<String> = content_words(beat_text);
 
     let mut best: Option<(f32, f32)> = None; // (score, start)
@@ -258,7 +322,14 @@ in<00:00:05.400><c> deep</c><00:00:05.800><c> space</c>
     fn rolling_auto_captions_are_deduped() {
         let cues = parse_vtt(ROLLING);
         let texts: Vec<&str> = cues.iter().map(|c| c.text.as_str()).collect();
-        assert_eq!(texts, vec!["the James Webb telescope", "just found something strange", "in deep space"]);
+        assert_eq!(
+            texts,
+            vec![
+                "the James Webb telescope",
+                "just found something strange",
+                "in deep space"
+            ]
+        );
         assert_eq!(cues[1].start_s, 2.36);
         assert!(cues.windows(2).all(|w| w[0].end_s <= w[1].start_s + 1e-3));
         let all: Vec<String> = cues.iter().flat_map(|c| words(&c.text)).collect();
@@ -278,12 +349,34 @@ in<00:00:05.400><c> deep</c><00:00:05.800><c> space</c>
     #[test]
     fn heuristic_prefers_quote() {
         let cues = vec![
-            CaptionCue { start_s: 0.0, end_s: 3.0, text: "welcome back to the channel telescope".into() },
-            CaptionCue { start_s: 3.0, end_s: 6.0, text: "today we look at the telescope".into() },
-            CaptionCue { start_s: 6.0, end_s: 9.0, text: "it found carbon dioxide on an exoplanet".into() },
-            CaptionCue { start_s: 9.0, end_s: 12.0, text: "which nobody expected".into() },
+            CaptionCue {
+                start_s: 0.0,
+                end_s: 3.0,
+                text: "welcome back to the channel telescope".into(),
+            },
+            CaptionCue {
+                start_s: 3.0,
+                end_s: 6.0,
+                text: "today we look at the telescope".into(),
+            },
+            CaptionCue {
+                start_s: 6.0,
+                end_s: 9.0,
+                text: "it found carbon dioxide on an exoplanet".into(),
+            },
+            CaptionCue {
+                start_s: 9.0,
+                end_s: 12.0,
+                text: "which nobody expected".into(),
+            },
         ];
-        let (s, e) = best_moment(&cues, "The telescope saw something", Some("carbon dioxide on an exoplanet"), 2.0).unwrap();
+        let (s, e) = best_moment(
+            &cues,
+            "The telescope saw something",
+            Some("carbon dioxide on an exoplanet"),
+            2.0,
+        )
+        .unwrap();
         assert!((5.8..=7.0).contains(&s), "{s}");
         assert!((e - s - 2.0).abs() < 1e-4);
         assert!(best_moment(&cues, "pizza recipes", Some("mozzarella"), 2.0).is_none());
@@ -296,7 +389,7 @@ in<00:00:05.400><c> deep</c><00:00:05.800><c> space</c>
         assert_eq!(cues.len(), 1);
         assert_eq!(cues[0].text, "valid");
         assert!(best_moment(&cues, "valid word", None, f32::NAN).is_none());
-        let (s,e) = best_moment(&cues, "valid", Some("valid"), 6.0).unwrap_or((0.0, 3.0));
-        assert!((1.0..=3.0).contains(&(e-s)));
+        let (s, e) = best_moment(&cues, "valid", Some("valid"), 6.0).unwrap_or((0.0, 3.0));
+        assert!((1.0..=3.0).contains(&(e - s)));
     }
 }

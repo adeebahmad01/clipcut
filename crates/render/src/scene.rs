@@ -694,7 +694,9 @@ impl Scene {
                 CaptionPreset::Pop if is_active => CapFill::Solid(style.accent),
                 CaptionPreset::Hormozi if is_active => CapFill::Solid(Rgba(14, 14, 14, 255)),
                 CaptionPreset::Mrbeast if is_active => CapFill::Solid(cycle[wi % cycle.len()]),
-                CaptionPreset::Pop | CaptionPreset::Hormozi | CaptionPreset::Mrbeast if cw.emphasis => {
+                CaptionPreset::Pop | CaptionPreset::Hormozi | CaptionPreset::Mrbeast
+                    if cw.emphasis =>
+                {
                     CapFill::Solid(emphasis)
                 }
                 CaptionPreset::Minimal => CapFill::Solid(style.color),
@@ -742,8 +744,20 @@ impl Scene {
             let wt = item.t;
             if let Some(b) = &item.boxed {
                 let st = wt.pre_translate(0.0, size * 0.06);
-                fb.fill_path(b, &paint(sk::Color::from_rgba8(0, 0, 0, 110)), sk::FillRule::Winding, st, None);
-                fb.fill_path(b, &paint(color(style.accent)), sk::FillRule::Winding, wt, None);
+                fb.fill_path(
+                    b,
+                    &paint(sk::Color::from_rgba8(0, 0, 0, 110)),
+                    sk::FillRule::Winding,
+                    st,
+                    None,
+                );
+                fb.fill_path(
+                    b,
+                    &paint(color(style.accent)),
+                    sk::FillRule::Winding,
+                    wt,
+                    None,
+                );
             }
             if preset == CaptionPreset::Minimal {
                 // A soft two-step shadow instead of an outline.
@@ -754,7 +768,11 @@ impl Scene {
                 }
             } else if item.boxed.is_none() {
                 let shadow = paint(sk::Color::from_rgba8(0, 0, 0, 120));
-                let drop = if preset == CaptionPreset::Mrbeast { 0.1 } else { 0.07 };
+                let drop = if preset == CaptionPreset::Mrbeast {
+                    0.1
+                } else {
+                    0.07
+                };
                 let st = wt.pre_translate(0.0, size * drop);
                 fb.stroke_path(&item.path, &shadow, &text::stroke(stroke_w), st, None);
                 fb.stroke_path(&item.path, &stroke_paint, &text::stroke(stroke_w), wt, None);
@@ -809,7 +827,11 @@ enum CapFill {
     /// Not yet spoken (karaoke).
     Dim,
     /// Spoken part on the left of `x0..x1` in the accent color.
-    Wipe { x0: f32, x1: f32, p: f32 },
+    Wipe {
+        x0: f32,
+        x1: f32,
+        p: f32,
+    },
 }
 
 fn paint_c(c: Rgba) -> sk::Paint<'static> {
@@ -1629,7 +1651,8 @@ pub fn group_captions(tl: &Timeline) -> Vec<CapGroup> {
         }
         if let Some(&last) = cur.last() {
             let gap = w.start_s - words[last].end_s;
-            if cur.len() >= max_words || chars + clean.chars().count() + 1 > max_chars || gap > 0.45 {
+            if cur.len() >= max_words || chars + clean.chars().count() + 1 > max_chars || gap > 0.45
+            {
                 groups.push(CapGroup {
                     words: std::mem::take(&mut cur),
                     start: 0.0,

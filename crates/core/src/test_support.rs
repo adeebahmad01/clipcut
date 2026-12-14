@@ -4,7 +4,10 @@ pub(crate) struct TestDir(PathBuf);
 
 impl TestDir {
     pub(crate) fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("clipcut-core-test-{}", uuid::Uuid::new_v4().simple()));
+        let path = std::env::temp_dir().join(format!(
+            "clipcut-core-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -14,7 +17,10 @@ impl TestDir {
     }
 
     pub(crate) fn entries(&self) -> Vec<PathBuf> {
-        let mut paths: Vec<_> = std::fs::read_dir(&self.0).unwrap().map(|e| e.unwrap().path()).collect();
+        let mut paths: Vec<_> = std::fs::read_dir(&self.0)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
         paths.sort();
         paths
     }
