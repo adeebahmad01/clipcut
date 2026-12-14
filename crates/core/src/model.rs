@@ -124,8 +124,15 @@ pub enum Stage {
 }
 
 impl Stage {
-    pub const ALL: [Stage; 7] =
-        [Stage::Research, Stage::Hooks, Stage::Script, Stage::Beats, Stage::Assets, Stage::Voice, Stage::Render];
+    pub const ALL: [Stage; 7] = [
+        Stage::Research,
+        Stage::Hooks,
+        Stage::Script,
+        Stage::Beats,
+        Stage::Assets,
+        Stage::Voice,
+        Stage::Render,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -462,7 +469,10 @@ impl RenderOutput {
         if format == main {
             return Some((&self.path, self.width, self.height));
         }
-        self.variants.iter().find(|v| v.format == format).map(|v| (v.path.as_str(), v.width, v.height))
+        self.variants
+            .iter()
+            .find(|v| v.format == format)
+            .map(|v| (v.path.as_str(), v.width, v.height))
     }
 }
 
@@ -483,9 +493,18 @@ pub struct Subtitles {
 }
 
 impl Project {
-    pub fn new(topic: impl Into<String>, notes: impl Into<String>, format: Format, target_seconds: u32) -> Self {
+    pub fn new(
+        topic: impl Into<String>,
+        notes: impl Into<String>,
+        format: Format,
+        target_seconds: u32,
+    ) -> Self {
         let now = Utc::now();
-        let id = format!("{}-{}", now.format("%Y%m%d-%H%M%S"), &uuid::Uuid::new_v4().simple().to_string()[..6]);
+        let id = format!(
+            "{}-{}",
+            now.format("%Y%m%d-%H%M%S"),
+            &uuid::Uuid::new_v4().simple().to_string()[..6]
+        );
         Self {
             id,
             created_at: now,
@@ -553,7 +572,9 @@ impl Project {
     }
 
     pub fn chosen_hook_text(&self) -> Option<&str> {
-        self.chosen_hook.and_then(|i| self.hooks.get(i)).map(|h| h.text.as_str())
+        self.chosen_hook
+            .and_then(|i| self.hooks.get(i))
+            .map(|h| h.text.as_str())
     }
 
     pub fn load(dir: &Path) -> anyhow::Result<Self> {
@@ -564,7 +585,10 @@ impl Project {
     pub fn save(&mut self, dir: &Path) -> anyhow::Result<()> {
         self.updated_at = Utc::now();
         std::fs::create_dir_all(dir)?;
-        write_atomic(&dir.join("project.json"), serde_json::to_string_pretty(self)?.as_bytes())
+        write_atomic(
+            &dir.join("project.json"),
+            serde_json::to_string_pretty(self)?.as_bytes(),
+        )
     }
 }
 
@@ -579,7 +603,10 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
 }
 
 fn normalize_word(word: &str) -> String {
-    word.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    word.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// Map each beat's text onto the voice track's word timings, in order, and
@@ -588,7 +615,11 @@ fn normalize_word(word: &str) -> String {
 /// text falls back to sharing the remaining time. Every bound is finite and
 /// inside the duration; invalid/nonpositive durations produce zero bounds.
 pub fn align_beats(beats: &mut [Beat], words: &[WordTiming], total_s: f32) {
-    let total_s = if total_s.is_finite() && total_s > 0.0 { total_s } else { 0.0 };
+    let total_s = if total_s.is_finite() && total_s > 0.0 {
+        total_s
+    } else {
+        0.0
+    };
     if beats.is_empty() {
         return;
     }
@@ -608,15 +639,22 @@ pub fn align_beats(beats: &mut [Beat], words: &[WordTiming], total_s: f32) {
     // every beat when the entire voice track is shorter than that budget.
     let min_span = (duration / count as f64).min(0.2);
     for (i, beat) in beats.iter_mut().enumerate() {
-        let beat_words: Vec<String> =
-            beat.text.split_whitespace().map(normalize_word).filter(|w| !w.is_empty()).collect();
+        let beat_words: Vec<String> = beat
+            .text
+            .split_whitespace()
+            .map(normalize_word)
+            .filter(|w| !w.is_empty())
+            .collect();
         // Advance one spoken word per beat word, re-syncing on exact matches
         // within a small window to survive TTS number/abbreviation expansion.
         let mut end_idx = cursor;
         let mut matched = false;
         for bw in &beat_words {
             let window_end = end_idx.saturating_add(4).min(spoken.len());
-            if let Some(off) = spoken[end_idx..window_end].iter().position(|(s, _)| s == bw) {
+            if let Some(off) = spoken[end_idx..window_end]
+                .iter()
+                .position(|(s, _)| s == bw)
+            {
                 end_idx += off + 1;
                 matched = true;
             } else if end_idx < spoken.len() {
@@ -633,9 +671,15 @@ pub fn align_beats(beats: &mut [Beat], words: &[WordTiming], total_s: f32) {
             let candidate = if matched && end_idx > cursor {
                 let last = end_idx - 1;
                 let this_end = f64::from(spoken[last].1.end_s);
-                let next_start = spoken.get(last + 1).map_or(this_end, |(_, w)| f64::from(w.start_s));
+                let next_start = spoken
+                    .get(last + 1)
+                    .map_or(this_end, |(_, w)| f64::from(w.start_s));
                 let midpoint = (this_end + next_start) / 2.0;
-                if midpoint > f64::from(prev_end) { midpoint } else { fallback }
+                if midpoint > f64::from(prev_end) {
+                    midpoint
+                } else {
+                    fallback
+                }
             } else {
                 fallback
             };
@@ -696,7 +740,11 @@ mod tests {
     }
 
     fn word(text: &str, start_s: f32, end_s: f32) -> WordTiming {
-        WordTiming { text: text.into(), start_s, end_s }
+        WordTiming {
+            text: text.into(),
+            start_s,
+            end_s,
+        }
     }
 
     #[test]
@@ -704,7 +752,11 @@ mod tests {
         let words: Vec<WordTiming> = ["Coffee", "is", "a", "fruit.", "Seriously,", "a", "berry."]
             .iter()
             .enumerate()
-            .map(|(i, w)| WordTiming { text: w.to_string(), start_s: i as f32 * 0.4, end_s: i as f32 * 0.4 + 0.3 })
+            .map(|(i, w)| WordTiming {
+                text: w.to_string(),
+                start_s: i as f32 * 0.4,
+                end_s: i as f32 * 0.4 + 0.3,
+            })
             .collect();
         let mut beats = vec![beat("Coffee is a fruit."), beat("Seriously, a berry.")];
         align_beats(&mut beats, &words, 3.0);
@@ -721,7 +773,10 @@ mod tests {
         let mut beats = vec![beat("one"), beat("two"), beat("three")];
         align_beats(&mut beats, &[], 4.5);
         assert_bounds(&beats, 4.5);
-        assert_eq!(beats.iter().map(|b| b.end_s).collect::<Vec<_>>(), [1.5, 3.0, 4.5]);
+        assert_eq!(
+            beats.iter().map(|b| b.end_s).collect::<Vec<_>>(),
+            [1.5, 3.0, 4.5]
+        );
     }
 
     #[test]
@@ -730,7 +785,10 @@ mod tests {
         let words = [word("different", 0.0, 0.1), word("narration", 0.1, 0.2)];
         align_beats(&mut beats, &words, 2.0);
         assert_bounds(&beats, 2.0);
-        assert_eq!(beats.iter().map(|b| b.end_s).collect::<Vec<_>>(), [0.5, 1.0, 1.5, 2.0]);
+        assert_eq!(
+            beats.iter().map(|b| b.end_s).collect::<Vec<_>>(),
+            [0.5, 1.0, 1.5, 2.0]
+        );
     }
 
     #[test]
@@ -770,7 +828,11 @@ mod tests {
     #[test]
     fn empty_and_punctuation_only_beats_stay_contiguous() {
         let mut beats = vec![beat(""), beat("..."), beat("one"), beat(""), beat("two")];
-        let words = [word("...", 0.0, 0.1), word("one", 0.1, 0.5), word("two", 0.7, 1.0)];
+        let words = [
+            word("...", 0.0, 0.1),
+            word("one", 0.1, 0.5),
+            word("two", 0.7, 1.0),
+        ];
         align_beats(&mut beats, &words, 1.0);
         assert_bounds(&beats, 1.0);
         assert!(beats.iter().all(|b| b.end_s > b.start_s));
@@ -787,7 +849,12 @@ mod tests {
             word("six", 0.0, 0.1),
             word("seven", f32::INFINITY, f32::INFINITY),
         ];
-        let mut beats = vec![beat("one two"), beat("three four"), beat("five"), beat("six seven")];
+        let mut beats = vec![
+            beat("one two"),
+            beat("three four"),
+            beat("five"),
+            beat("six seven"),
+        ];
         align_beats(&mut beats, &words, 2.0);
         assert_bounds(&beats, 2.0);
         assert!(beats.iter().all(|b| b.end_s > b.start_s));
@@ -812,7 +879,10 @@ mod tests {
 
     #[test]
     fn very_large_finite_timings_do_not_overflow_midpoints() {
-        let words = [word("one", f32::MAX / 2.0, f32::MAX * 0.7), word("two", f32::MAX * 0.8, f32::MAX)];
+        let words = [
+            word("one", f32::MAX / 2.0, f32::MAX * 0.7),
+            word("two", f32::MAX * 0.8, f32::MAX),
+        ];
         let mut beats = vec![beat("one"), beat("two")];
         align_beats(&mut beats, &words, f32::MAX);
         assert_bounds(&beats, f32::MAX);
@@ -827,6 +897,12 @@ mod tests {
         let original: Vec<_> = beats.iter().map(|b| (b.start_s, b.end_s)).collect();
         align_beats(&mut beats, &words, 0.3);
         assert_bounds(&beats, 0.3);
-        assert_eq!(beats.iter().map(|b| (b.start_s, b.end_s)).collect::<Vec<_>>(), original);
+        assert_eq!(
+            beats
+                .iter()
+                .map(|b| (b.start_s, b.end_s))
+                .collect::<Vec<_>>(),
+            original
+        );
     }
 }

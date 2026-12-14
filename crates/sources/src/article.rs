@@ -4,8 +4,8 @@
 //! One browser is shared by every capture (guarded by a mutex) and closed
 //! after a short idle period or by [`shutdown_browser`].
 
-use std::path::{Path, PathBuf};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -43,7 +43,9 @@ struct Browser {
 
 struct ProfileDir(PathBuf);
 impl Drop for ProfileDir {
-    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 struct ProcessGroup(u32);
@@ -51,22 +53,34 @@ impl Drop for ProcessGroup {
     fn drop(&mut self) {
         #[cfg(unix)]
         {
-            unsafe extern "C" { fn kill(pid: i32, signal: i32) -> i32; }
+            unsafe extern "C" {
+                fn kill(pid: i32, signal: i32) -> i32;
+            }
             // SAFETY: this is the browser's dedicated process group.
-            if self.0 > 0 { unsafe { kill(-(self.0 as i32), 9); } }
+            if self.0 > 0 {
+                unsafe {
+                    kill(-(self.0 as i32), 9);
+                }
+            }
         }
     }
 }
 
 impl Drop for Browser {
-    fn drop(&mut self) { let _ = self.child.start_kill(); }
+    fn drop(&mut self) {
+        let _ = self.child.start_kill();
+    }
 }
 
 static BROWSER: LazyLock<Mutex<Option<Browser>>> = LazyLock::new(|| Mutex::new(None));
 
 impl Browser {
     async fn launch(chromium: &Path) -> anyhow::Result<Self> {
-        let profile = std::env::temp_dir().join(format!("clipcut-chromium-{}-{}", std::process::id(), uuid::Uuid::new_v4().simple()));
+        let profile = std::env::temp_dir().join(format!(
+            "clipcut-chromium-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&profile)?;
         let profile_cleanup = ProfileDir(profile.clone());
         let mut command = Command::new(chromium);
@@ -112,17 +126,39 @@ impl Browser {
         .context("chromium did not start within 20 s")??;
         // Keep draining stderr so chromium never blocks on a full pipe.
         tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
-        let (ws, _) = tokio::time::timeout(Duration::from_secs(10), tokio_tungstenite::connect_async(&ws_url))
-            .await.context("DevTools connect timed out")?.context("connecting to chromium DevTools")?;
+        let (ws, _) = tokio::time::timeout(
+            Duration::from_secs(10),
+            tokio_tungstenite::connect_async(&ws_url),
+        )
+        .await
+        .context("DevTools connect timed out")?
+        .context("connecting to chromium DevTools")?;
         let mut b = Browser {
-            child, ws, next_id: 0, _profile: profile_cleanup, _group: group,
-            document_status: HashMap::new(), last_used: Instant::now(),
+            child,
+            ws,
+            next_id: 0,
+            _profile: profile_cleanup,
+            _group: group,
+            document_status: HashMap::new(),
+            last_used: Instant::now(),
         };
-        b.call(None, "Browser.getVersion", json!({}), Duration::from_secs(5)).await?;
+        b.call(
+            None,
+            "Browser.getVersion",
+            json!({}),
+            Duration::from_secs(5),
+        )
+        .await?;
         Ok(b)
     }
 
-    async fn call(&mut self, session: Option<&str>, method: &str, params: Value, timeout: Duration) -> anyhow::Result<Value> {
+    async fn call(
+        &mut self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> anyhow::Result<Value> {
         self.next_id += 1;
         let id = self.next_id;
         let mut msg = json!({"id": id, "method": method, "params": params});
@@ -145,16 +181,23 @@ impl Browser {
                     Err(_) => continue,
                 };
                 if v["method"].as_str() == Some("Network.responseReceived")
-                    && v["params"]["type"].as_str() == Some("Document") {
-                    if let (Some(frame), Some(status)) = (v["params"]["frameId"].as_str(), v["params"]["response"]["status"].as_u64()) {
-                        if statuses.len() < 100 { statuses.insert(frame.to_string(), status as u16); }
-                    }
+                    && v["params"]["type"].as_str() == Some("Document")
+                    && let (Some(frame), Some(status)) = (
+                        v["params"]["frameId"].as_str(),
+                        v["params"]["response"]["status"].as_u64(),
+                    )
+                    && statuses.len() < 100
+                {
+                    statuses.insert(frame.to_string(), status as u16);
                 }
                 if v["id"].as_u64() != Some(id) {
                     continue; // events and stale replies
                 }
                 if let Some(err) = v.get("error") {
-                    anyhow::bail!("{method}: {}", err["message"].as_str().unwrap_or(&err.to_string()));
+                    anyhow::bail!(
+                        "{method}: {}",
+                        err["message"].as_str().unwrap_or(&err.to_string())
+                    );
                 }
                 return Ok(v["result"].clone());
             }
@@ -165,7 +208,9 @@ impl Browser {
     }
 
     async fn close(mut self) {
-        let _ = self.call(None, "Browser.close", json!({}), Duration::from_secs(3)).await;
+        let _ = self
+            .call(None, "Browser.close", json!({}), Duration::from_secs(3))
+            .await;
         let _ = tokio::time::timeout(Duration::from_secs(5), self.child.wait()).await;
         let _ = self.child.kill().await;
     }
@@ -173,8 +218,10 @@ impl Browser {
 
 /// Close the shared headless browser now (call on app shutdown).
 pub async fn shutdown_browser() {
-    if let Ok(mut guard) = tokio::time::timeout(Duration::from_secs(10), BROWSER.lock()).await {
-        if let Some(b) = guard.take() { b.close().await; }
+    if let Ok(mut guard) = tokio::time::timeout(Duration::from_secs(10), BROWSER.lock()).await
+        && let Some(b) = guard.take()
+    {
+        b.close().await;
     }
 }
 
@@ -182,10 +229,12 @@ fn schedule_idle_close() {
     tokio::spawn(async {
         tokio::time::sleep(IDLE_CLOSE + Duration::from_secs(1)).await;
         let mut guard = BROWSER.lock().await;
-        if guard.as_ref().is_some_and(|b| b.last_used.elapsed() >= IDLE_CLOSE) {
-            if let Some(b) = guard.take() {
-                b.close().await;
-            }
+        if guard
+            .as_ref()
+            .is_some_and(|b| b.last_used.elapsed() >= IDLE_CLOSE)
+            && let Some(b) = guard.take()
+        {
+            b.close().await;
         }
     });
 }
@@ -324,9 +373,22 @@ const HIGHLIGHT_JS: &str = r#"(function(quote){
 
 fn blocked_title(title: &str) -> bool {
     let t = title.to_lowercase();
-    ["just a moment", "access denied", "attention required", "are you a robot", "captcha", "403 forbidden", "404 not found", "page not found", "verify you are human", "unusual traffic", "bot verification", "security check"]
-        .iter()
-        .any(|p| t.contains(p))
+    [
+        "just a moment",
+        "access denied",
+        "attention required",
+        "are you a robot",
+        "captcha",
+        "403 forbidden",
+        "404 not found",
+        "page not found",
+        "verify you are human",
+        "unusual traffic",
+        "bot verification",
+        "security check",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
 }
 
 struct Capture {
@@ -339,24 +401,57 @@ struct Capture {
     http_status: Option<u16>,
 }
 
-async fn eval(b: &mut Browser, session: &str, expr: String, timeout: Duration) -> anyhow::Result<Value> {
+async fn eval(
+    b: &mut Browser,
+    session: &str,
+    expr: String,
+    timeout: Duration,
+) -> anyhow::Result<Value> {
     let r = b
-        .call(Some(session), "Runtime.evaluate", json!({"expression": expr, "returnByValue": true, "awaitPromise": true}), timeout)
+        .call(
+            Some(session),
+            "Runtime.evaluate",
+            json!({"expression": expr, "returnByValue": true, "awaitPromise": true}),
+            timeout,
+        )
         .await?;
     if let Some(ex) = r.get("exceptionDetails") {
-        anyhow::bail!("page script failed: {}", ex["exception"]["description"].as_str().unwrap_or(&ex.to_string()));
+        anyhow::bail!(
+            "page script failed: {}",
+            ex["exception"]["description"]
+                .as_str()
+                .unwrap_or(&ex.to_string())
+        );
     }
     Ok(r["result"]["value"].clone())
 }
 
 async fn capture_in(b: &mut Browser, url: &str, quote: Option<&str>) -> anyhow::Result<Capture> {
-    let target = b.call(None, "Target.createTarget", json!({"url": "about:blank"}), Duration::from_secs(10)).await?;
-    let target_id = target["targetId"].as_str().context("no targetId")?.to_string();
+    let target = b
+        .call(
+            None,
+            "Target.createTarget",
+            json!({"url": "about:blank"}),
+            Duration::from_secs(10),
+        )
+        .await?;
+    let target_id = target["targetId"]
+        .as_str()
+        .context("no targetId")?
+        .to_string();
     let result = async {
         let attached = b
-            .call(None, "Target.attachToTarget", json!({"targetId": target_id, "flatten": true}), Duration::from_secs(10))
+            .call(
+                None,
+                "Target.attachToTarget",
+                json!({"targetId": target_id, "flatten": true}),
+                Duration::from_secs(10),
+            )
             .await?;
-        let session = attached["sessionId"].as_str().context("no sessionId")?.to_string();
+        let session = attached["sessionId"]
+            .as_str()
+            .context("no sessionId")?
+            .to_string();
         let s = Some(session.as_str());
         let t = Duration::from_secs(10);
         b.call(s, "Page.enable", json!({}), t).await?;
@@ -369,50 +464,101 @@ async fn capture_in(b: &mut Browser, url: &str, quote: Option<&str>) -> anyhow::
             t,
         )
         .await?;
-        let nav = b.call(s, "Page.navigate", json!({"url": url}), Duration::from_secs(25)).await?;
+        let nav = b
+            .call(
+                s,
+                "Page.navigate",
+                json!({"url": url}),
+                Duration::from_secs(25),
+            )
+            .await?;
         if let Some(err) = nav["errorText"].as_str().filter(|e| !e.is_empty()) {
             anyhow::bail!("could not open {url}: {err}");
         }
         // Wait for load (bounded), then a beat for late layout.
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {
-            let state = eval(b, &session, "document.readyState".into(), Duration::from_secs(5)).await.unwrap_or_default();
+            let state = eval(
+                b,
+                &session,
+                "document.readyState".into(),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap_or_default();
             if state.as_str() == Some("complete") {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(300)).await;
         }
         tokio::time::sleep(Duration::from_millis(1200)).await;
-        let _ = eval(b, &session, format!("{CLEANUP_JS}()"), Duration::from_secs(5)).await;
+        let _ = eval(
+            b,
+            &session,
+            format!("{CLEANUP_JS}()"),
+            Duration::from_secs(5),
+        )
+        .await;
         tokio::time::sleep(Duration::from_millis(900)).await;
         let q = serde_json::to_string(&quote.unwrap_or_default())?;
-        let info = eval(b, &session, format!("{HIGHLIGHT_JS}({q})"), Duration::from_secs(15)).await?;
+        let info = eval(
+            b,
+            &session,
+            format!("{HIGHLIGHT_JS}({q})"),
+            Duration::from_secs(15),
+        )
+        .await?;
         let title = info["title"].as_str().unwrap_or_default().to_string();
         let text_len = info["textLength"].as_u64().unwrap_or(0);
-        let final_url = info["url"].as_str().context("page has no final URL")?.to_string();
+        let final_url = info["url"]
+            .as_str()
+            .context("page has no final URL")?
+            .to_string();
         anyhow::ensure!(http_url(&final_url), "page redirected to a non-HTTP(S) URL");
-        let http_status = nav["frameId"].as_str().and_then(|frame| b.document_status.get(frame)).copied();
-        anyhow::ensure!(http_status.is_none_or(|s| s < 400), "article returned HTTP {}", http_status.unwrap_or_default());
+        let http_status = nav["frameId"]
+            .as_str()
+            .and_then(|frame| b.document_status.get(frame))
+            .copied();
+        anyhow::ensure!(
+            http_status.is_none_or(|s| s < 400),
+            "article returned HTTP {}",
+            http_status.unwrap_or_default()
+        );
         if blocked_title(&title) || text_len < 200 {
             anyhow::bail!("{url} looks blocked or empty (title {title:?}, {text_len} chars)");
         }
         // Lazy content and scroll-triggered headers settle, then clean again.
         tokio::time::sleep(Duration::from_millis(700)).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
-        let rect = eval(b, &session, "window.__clipcutRect ? window.__clipcutRect() : null".into(), Duration::from_secs(5)).await?;
+        let rect = eval(
+            b,
+            &session,
+            "window.__clipcutRect ? window.__clipcutRect() : null".into(),
+            Duration::from_secs(5),
+        )
+        .await?;
         let focus = rect.as_object().and_then(|_| {
             let (vw, vh) = (rect["vw"].as_f64()?, rect["vh"].as_f64()?);
             let x0 = (rect["x"].as_f64()? / vw).clamp(0.0, 1.0);
             let y0 = (rect["y"].as_f64()? / vh).clamp(0.0, 1.0);
             let x1 = ((rect["x"].as_f64()? + rect["w"].as_f64()?) / vw).clamp(0.0, 1.0);
             let y1 = ((rect["y"].as_f64()? + rect["h"].as_f64()?) / vh).clamp(0.0, 1.0);
-            (x1 > x0 && y1 > y0).then(|| RectF::new(x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32))
+            (x1 > x0 && y1 > y0)
+                .then(|| RectF::new(x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32))
         });
         let shot = b
-            .call(s, "Page.captureScreenshot", json!({"format": "png", "captureBeyondViewport": false}), Duration::from_secs(20))
+            .call(
+                s,
+                "Page.captureScreenshot",
+                json!({"format": "png", "captureBeyondViewport": false}),
+                Duration::from_secs(20),
+            )
             .await?;
         let data = shot["data"].as_str().context("no screenshot data")?;
-        anyhow::ensure!(data.len() <= 16 * 1024 * 1024, "screenshot exceeds decode budget");
+        anyhow::ensure!(
+            data.len() <= 16 * 1024 * 1024,
+            "screenshot exceeds decode budget"
+        );
         let png = base64::engine::general_purpose::STANDARD.decode(data)?;
         Ok(Capture {
             png,
@@ -420,66 +566,119 @@ async fn capture_in(b: &mut Browser, url: &str, quote: Option<&str>) -> anyhow::
             site: info["site"].as_str().unwrap_or_default().to_string(),
             title,
             how: info["how"].as_str().unwrap_or("none").to_string(),
-            final_url, http_status,
+            final_url,
+            http_status,
         })
     }
     .await;
-    let _ = b.call(None, "Target.closeTarget", json!({"targetId": target_id}), Duration::from_secs(5)).await;
+    let _ = b
+        .call(
+            None,
+            "Target.closeTarget",
+            json!({"targetId": target_id}),
+            Duration::from_secs(5),
+        )
+        .await;
     result
 }
 
 impl Sources {
-    pub(crate) async fn fetch_article(&self, c: &Candidate, dest_dir: &Path, stem: &str, quote: Option<&str>) -> anyhow::Result<Asset> {
+    pub(crate) async fn fetch_article(
+        &self,
+        c: &Candidate,
+        dest_dir: &Path,
+        stem: &str,
+        quote: Option<&str>,
+    ) -> anyhow::Result<Asset> {
         let chromium = Tools::require(&self.tools.chromium, "chromium")?.to_path_buf();
-        anyhow::ensure!(quote.is_none_or(|q| q.len() <= 2000), "highlight quote exceeds 2000 bytes");
+        anyhow::ensure!(
+            quote.is_none_or(|q| q.len() <= 2000),
+            "highlight quote exceeds 2000 bytes"
+        );
         let cap = {
             let mut guard = tokio::time::timeout(Duration::from_secs(10), BROWSER.lock())
-                .await.context("article browser queue exceeded 10 s")?;
+                .await
+                .context("article browser queue exceeded 10 s")?;
             // The active capture owns the browser. If the caller cancels,
             // Drop kills it and removes its isolated temporary profile.
             let mut b = match guard.take() {
                 Some(b) => b,
-                None => bounded("browser launch", Duration::from_secs(30), Browser::launch(&chromium)).await?,
+                None => {
+                    bounded(
+                        "browser launch",
+                        Duration::from_secs(30),
+                        Browser::launch(&chromium),
+                    )
+                    .await?
+                }
             };
-            let r = bounded("article capture", Duration::from_secs(75), capture_in(&mut b, &c.page_url, quote)).await;
+            let r = bounded(
+                "article capture",
+                Duration::from_secs(75),
+                capture_in(&mut b, &c.page_url, quote),
+            )
+            .await;
             match r {
                 Ok(cap) => {
                     b.last_used = Instant::now();
                     *guard = Some(b);
                     cap
                 }
-                Err(e) => { b.close().await; return Err(e); }
+                Err(e) => {
+                    b.close().await;
+                    return Err(e);
+                }
             }
         };
         schedule_idle_close();
         let decoded = crate::media::decode_image(&cap.png)?;
         let (w, h) = (decoded.width(), decoded.height());
-        anyhow::ensure!((w, h) == (1080, 1350), "unexpected article screenshot size {w}x{h}");
+        anyhow::ensure!(
+            (w, h) == (1080, 1350),
+            "unexpected article screenshot size {w}x{h}"
+        );
         tokio::fs::create_dir_all(dest_dir).await?;
         clear_stem(dest_dir, stem);
         let out = with_ext(dest_dir, stem, "png");
         tokio::fs::write(&out, &cap.png).await?;
-        let site = if cap.site.is_empty() { host(&cap.final_url) } else { cap.site.clone() };
-        let title = if cap.title.is_empty() { c.title.clone() } else { cap.title.clone() };
+        let site = if cap.site.is_empty() {
+            host(&cap.final_url)
+        } else {
+            cap.site.clone()
+        };
+        let title = if cap.title.is_empty() {
+            c.title.clone()
+        } else {
+            cap.title.clone()
+        };
         tracing::debug!(url = %c.page_url, how = %cap.how, "article captured");
         let asset = Asset {
             kind: AssetKind::Image,
             path: relative_to_project(dest_dir, &out),
             provider: "article".into(),
             source_url: cap.final_url.clone(),
-            credit: format!("{site}: \"{title}\" ({}) — viewport screenshot; license unknown; rights review required (not cleared)", cap.final_url),
+            credit: format!(
+                "{site}: \"{title}\" ({}) — viewport screenshot; license unknown; rights review required (not cleared)",
+                cap.final_url
+            ),
             width: w,
             height: h,
             duration_s: None,
             trim_start_s: 0.0,
             focus: cap.focus,
         };
-        crate::provenance::record(c, &asset, &out, None, json!({
-            "mode": "highlighted_viewport_screenshot", "scrolling_screen_recording": false,
-            "final_url": cap.final_url, "http_status": cap.http_status,
-            "highlight_mode": cap.how, "requested_quote": quote,
-            "access_controls_bypassed": false
-        }))?;
+        crate::provenance::record(
+            c,
+            &asset,
+            &out,
+            None,
+            json!({
+                "mode": "highlighted_viewport_screenshot", "scrolling_screen_recording": false,
+                "final_url": cap.final_url, "http_status": cap.http_status,
+                "highlight_mode": cap.how, "requested_quote": quote,
+                "access_controls_bypassed": false
+            }),
+        )?;
         Ok(asset)
     }
 }

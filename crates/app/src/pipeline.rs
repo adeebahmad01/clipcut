@@ -76,7 +76,13 @@ pub async fn start(
     } else {
         Stage::ALL.iter().copied().filter(|s| *s >= first).collect()
     };
-    state.store.update(id, |p| Ok(reset_from(p, first))).await?;
+    state
+        .store
+        .update(id, |p| {
+            reset_from(p, first);
+            Ok(())
+        })
+        .await?;
 
     let task_state = state.clone();
     let task_id = id.to_string();
@@ -294,9 +300,7 @@ async fn run_stages(state: &AppState, id: &str, stages: &[Stage]) -> anyhow::Res
                 clipcut_llm::LlmErrorKind::RateLimit => {
                     Some(clipcut_core::model::StageErrorKind::RateLimit)
                 }
-                clipcut_llm::LlmErrorKind::Auth => {
-                    Some(clipcut_core::model::StageErrorKind::Auth)
-                }
+                clipcut_llm::LlmErrorKind::Auth => Some(clipcut_core::model::StageErrorKind::Auth),
                 clipcut_llm::LlmErrorKind::Timeout => {
                     Some(clipcut_core::model::StageErrorKind::Timeout)
                 }
@@ -367,7 +371,10 @@ async fn run_stage(
                 .context("could not synthesize the supplied search evidence")?;
             state
                 .store
-                .update(id, |p| Ok(p.research = Some(research)))
+                .update(id, |p| {
+                    let _: () = p.research = Some(research);
+                    Ok(())
+                })
                 .await?;
         }
         Stage::Hooks => {
@@ -411,7 +418,10 @@ async fn run_stage(
             }
             state
                 .store
-                .update(id, |p| Ok(p.script = Some(script)))
+                .update(id, |p| {
+                    let _: () = p.script = Some(script);
+                    Ok(())
+                })
                 .await?;
         }
         Stage::Beats => {
@@ -563,10 +573,9 @@ async fn run_stage(
                         width,
                         height,
                     }),
-                    Err(e) => progress.warn(format!(
-                        "The {} version failed: {e:#}",
-                        format.ratio()
-                    )),
+                    Err(e) => {
+                        progress.warn(format!("The {} version failed: {e:#}", format.ratio()))
+                    }
                 }
             }
             let output = RenderOutput {
@@ -582,7 +591,10 @@ async fn run_stage(
             };
             state
                 .store
-                .update(id, |p| Ok(p.render = Some(output)))
+                .update(id, |p| {
+                    let _: () = p.render = Some(output);
+                    Ok(())
+                })
                 .await?;
         }
     }
@@ -1146,7 +1158,9 @@ where
         let jitter = uuid::Uuid::new_v4().as_u128() as u16 as f32 / f32::from(u16::MAX);
         let delay = delay.mul_f32(0.75 + 0.5 * jitter);
         match &result {
-            Err(e) if clipcut_sources::is_transient(e) && retries.spent + delay < retries.budget => {
+            Err(e)
+                if clipcut_sources::is_transient(e) && retries.spent + delay < retries.budget =>
+            {
                 on_retry(format!("Retrying ({}/{tries}): {e:#}", n + 2));
             }
             _ => break,
@@ -1646,7 +1660,10 @@ mod tests {
         drop(_claim);
         state
             .store
-            .update(&project.id, |p| Ok(p.voice_track = None))
+            .update(&project.id, |p| {
+                let _: () = p.voice_track = None;
+                Ok(())
+            })
             .await
             .unwrap();
         assert!(

@@ -8,22 +8,24 @@
 
 use std::path::{Path, PathBuf};
 
-use clipcut_core::{Asset, CaptionCue, Candidate, Config, KeyPool, Paths, Tools, VisualKind, VisualPlan};
+use clipcut_core::{
+    Asset, Candidate, CaptionCue, Config, KeyPool, Paths, Tools, VisualKind, VisualPlan,
+};
 use serde::{Deserialize, Serialize};
 
 mod article;
+pub mod cache;
 mod candidates;
 mod captions;
 mod health;
 mod icons;
 mod ideas;
-pub mod cache;
 mod media;
-mod providers;
 mod provenance;
+mod providers;
 mod search;
-mod svg;
 pub mod setup;
+mod svg;
 mod util;
 mod youtube;
 
@@ -102,18 +104,34 @@ pub struct SourceHealth {
 
 impl Sources {
     pub fn new(config: Config, keys: KeyPool, paths: Paths, tools: Tools) -> Self {
-        Self { config, keys, paths, tools, http: clipcut_core::http::client() }
+        Self {
+            config,
+            keys,
+            paths,
+            tools,
+            http: clipcut_core::http::client(),
+        }
     }
 
     /// Free-first search: SearXNG, DuckDuckGo, then optional keyed fallbacks.
-    pub async fn web_search(&self, query: &str, category: SearchCategory, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
+    pub async fn web_search(
+        &self,
+        query: &str,
+        category: SearchCategory,
+        limit: usize,
+    ) -> anyhow::Result<Vec<SearchHit>> {
         self.web_search_impl(query, category, limit).await
     }
 
     /// List candidates for one beat of the given kind (no downloads).
     /// `Text` returns an empty list. Never errors just because a provider
     /// is missing a key — that provider is skipped.
-    pub async fn candidates(&self, kind: VisualKind, plan: &VisualPlan, limit: usize) -> anyhow::Result<Vec<Candidate>> {
+    pub async fn candidates(
+        &self,
+        kind: VisualKind,
+        plan: &VisualPlan,
+        limit: usize,
+    ) -> anyhow::Result<Vec<Candidate>> {
         self.candidates_impl(kind, plan, limit).await
     }
 
@@ -123,7 +141,13 @@ impl Sources {
     }
 
     /// Cheap keyword-overlap moment finder, used when the LLM pick is skipped.
-    pub fn best_moment_heuristic(&self, cues: &[CaptionCue], beat_text: &str, quote: Option<&str>, clip_seconds: f32) -> Option<(f32, f32)> {
+    pub fn best_moment_heuristic(
+        &self,
+        cues: &[CaptionCue],
+        beat_text: &str,
+        quote: Option<&str>,
+        clip_seconds: f32,
+    ) -> Option<(f32, f32)> {
         captions::best_moment(cues, beat_text, quote, clip_seconds)
     }
 
@@ -141,16 +165,23 @@ impl Sources {
         quote: Option<&str>,
     ) -> anyhow::Result<Asset> {
         util::validate_stem(stem)?;
-        anyhow::ensure!(util::http_url(&candidate.page_url), "candidate source must be an HTTP(S) URL");
+        anyhow::ensure!(
+            util::http_url(&candidate.page_url),
+            "candidate source must be an HTTP(S) URL"
+        );
         let result = match candidate.kind {
             VisualKind::Youtube => self.fetch_youtube(candidate, dest_dir, stem, window).await,
             VisualKind::Article => self.fetch_article(candidate, dest_dir, stem, quote).await,
             VisualKind::Gif => self.fetch_gif(candidate, dest_dir, stem).await,
             VisualKind::Stock => self.fetch_stock(candidate, dest_dir, stem).await,
-            VisualKind::Image | VisualKind::Meme => self.fetch_image(candidate, dest_dir, stem).await,
+            VisualKind::Image | VisualKind::Meme => {
+                self.fetch_image(candidate, dest_dir, stem).await
+            }
             VisualKind::Text => anyhow::bail!("text beats have nothing to fetch"),
         };
-        if result.is_err() { util::clear_stem(dest_dir, stem); }
+        if result.is_err() {
+            util::clear_stem(dest_dir, stem);
+        }
         result
     }
 
@@ -172,15 +203,25 @@ impl Sources {
         stem: &str,
     ) -> anyhow::Result<Asset> {
         util::validate_stem(stem)?;
-        let result = self.fetch_youtube_segment_impl(info, start_s, end_s, dest_dir, stem).await;
-        if result.is_err() { util::clear_stem(dest_dir, stem); }
+        let result = self
+            .fetch_youtube_segment_impl(info, start_s, end_s, dest_dir, stem)
+            .await;
+        if result.is_err() {
+            util::clear_stem(dest_dir, stem);
+        }
         result
     }
 
     /// Topic ideas: Google Trends daily searches for `geo` (2-letter country,
     /// default US; cached 30 min) or news headlines for `query` (default
     /// "top news today"). `limit` is clamped to 1-50.
-    pub async fn ideas(&self, source: IdeaSource, query: Option<&str>, geo: &str, limit: usize) -> anyhow::Result<Vec<Idea>> {
+    pub async fn ideas(
+        &self,
+        source: IdeaSource,
+        query: Option<&str>,
+        geo: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<Idea>> {
         self.ideas_impl(source, query, geo, limit).await
     }
 

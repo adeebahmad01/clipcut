@@ -46,18 +46,32 @@ pub struct Source {
 
 /// Rank beat visuals: real photos/footage only (no memes, article shots or
 /// text cards), preferring larger sources, a known focus and earlier beats.
-pub fn pick_source(project: &Project, project_dir: &Path, ffprobe: Option<&Path>) -> Option<Source> {
+pub fn pick_source(
+    project: &Project,
+    project_dir: &Path,
+    ffprobe: Option<&Path>,
+) -> Option<Source> {
     let n = project.beats.len().max(1) as f32;
     let mut best: Option<(f32, Source)> = None;
     let mut seen = std::collections::HashSet::new();
     for (i, beat) in project.beats.iter().enumerate() {
         let Some(asset) = &beat.asset else { continue };
-        let kind = beat.chosen.and_then(|c| beat.candidates.get(c)).map(|c| c.kind).unwrap_or(beat.visual.kind);
-        if asset.kind == AssetKind::Svg || matches!(kind, VisualKind::Meme | VisualKind::Article | VisualKind::Text) {
+        let kind = beat
+            .chosen
+            .and_then(|c| beat.candidates.get(c))
+            .map(|c| c.kind)
+            .unwrap_or(beat.visual.kind);
+        if asset.kind == AssetKind::Svg
+            || matches!(
+                kind,
+                VisualKind::Meme | VisualKind::Article | VisualKind::Text
+            )
+        {
             continue;
         }
         let path = project_dir.join(&asset.path);
-        if !path.is_file() || !seen.insert((asset.path.clone(), (asset.trim_start_s * 10.0) as i64)) {
+        if !path.is_file() || !seen.insert((asset.path.clone(), (asset.trim_start_s * 10.0) as i64))
+        {
             continue;
         }
         let video = asset.kind == AssetKind::Video;
@@ -76,14 +90,23 @@ pub fn pick_source(project: &Project, project_dir: &Path, ffprobe: Option<&Path>
             (w, h) = (1000, 1000);
         }
         let pixels = ((w as f32 * h as f32) / 2_000_000.0).min(1.0);
-        let score = pixels + if asset.focus.is_some() { 0.5 } else { 0.0 } + 0.6 * (1.0 - i as f32 / n)
+        let score = pixels
+            + if asset.focus.is_some() { 0.5 } else { 0.0 }
+            + 0.6 * (1.0 - i as f32 / n)
             + if kind == VisualKind::Image { 0.15 } else { 0.0 };
         // Past the cut point: a beat clip's opening frame is often a fade.
         let mut at_s = asset.trim_start_s + 0.4;
         if dur > 0.0 && at_s >= dur {
             at_s = asset.trim_start_s.min(dur * 0.5);
         }
-        let source = Source { path, video, at_s, focus: asset.focus, width: w, height: h };
+        let source = Source {
+            path,
+            video,
+            at_s,
+            focus: asset.focus,
+            width: w,
+            height: h,
+        };
         if best.as_ref().is_none_or(|(s, _)| score > *s) {
             best = Some((score, source));
         }
@@ -98,7 +121,13 @@ pub fn headline(project: &Project) -> String {
         _ => project
             .chosen_hook_text()
             .map(str::to_string)
-            .or_else(|| project.script.as_ref().map(|s| s.title.clone()).filter(|t| !t.trim().is_empty()))
+            .or_else(|| {
+                project
+                    .script
+                    .as_ref()
+                    .map(|s| s.title.clone())
+                    .filter(|t| !t.trim().is_empty())
+            })
             .unwrap_or_else(|| project.topic.clone()),
     };
     let words: Vec<&str> = text.split_whitespace().collect();
@@ -106,8 +135,13 @@ pub fn headline(project: &Project) -> String {
         return words.join(" ");
     }
     // Prefer ending on a clause ("X hit records, but…" → "X hit records").
-    let clause = (3..=MAX_WORDS).rev().find(|&n| words[n - 1].ends_with([',', '.', ':', ';', '?', '!', '—']));
-    let trim = |s: String| s.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '?' && c != '!').to_string();
+    let clause = (3..=MAX_WORDS)
+        .rev()
+        .find(|&n| words[n - 1].ends_with([',', '.', ':', ';', '?', '!', '—']));
+    let trim = |s: String| {
+        s.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '?' && c != '!')
+            .to_string()
+    };
     match clause {
         Some(n) => trim(words[..n].join(" ")),
         None => trim(words[..MAX_WORDS].join(" ")) + "…",
@@ -115,9 +149,14 @@ pub fn headline(project: &Project) -> String {
 }
 
 /// Decode the source at (at most) `MAX_SOURCE_EDGE`.
-pub fn load_source(src: &Source, ffmpeg: Option<&Path>, control: &Arc<Control>) -> anyhow::Result<RgbaImage> {
+pub fn load_source(
+    src: &Source,
+    ffmpeg: Option<&Path>,
+    control: &Arc<Control>,
+) -> anyhow::Result<RgbaImage> {
     if !src.video {
-        return load_image(&src.path).with_context(|| format!("cannot decode {}", src.path.display()));
+        return load_image(&src.path)
+            .with_context(|| format!("cannot decode {}", src.path.display()));
     }
     let ff = ffmpeg.context("ffmpeg is required to grab a video frame")?;
     let scale = (MAX_SOURCE_EDGE as f32 / src.width.max(src.height) as f32).min(1.0);
@@ -140,12 +179,28 @@ pub fn load_source(src: &Source, ffmpeg: Option<&Path>, control: &Arc<Control>) 
 
 /// Normalized crop with the target's aspect, zoomed slightly, holding the
 /// focus center at `anchor_x` across the crop (subject right of the text).
-pub fn focus_crop(src_w: u32, src_h: u32, dst_w: u32, dst_h: u32, focus: Option<RectF>, anchor_x: f32) -> RectF {
-    let (src_ar, dst_ar) = (src_w as f32 / src_h.max(1) as f32, dst_w as f32 / dst_h.max(1) as f32);
-    let (mut cw, mut ch) = if src_ar > dst_ar { (dst_ar / src_ar, 1.0) } else { (1.0, src_ar / dst_ar) };
+pub fn focus_crop(
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+    focus: Option<RectF>,
+    anchor_x: f32,
+) -> RectF {
+    let (src_ar, dst_ar) = (
+        src_w as f32 / src_h.max(1) as f32,
+        dst_w as f32 / dst_h.max(1) as f32,
+    );
+    let (mut cw, mut ch) = if src_ar > dst_ar {
+        (dst_ar / src_ar, 1.0)
+    } else {
+        (1.0, src_ar / dst_ar)
+    };
     cw /= 1.08;
     ch /= 1.08;
-    let (fx, fy) = focus.map(|f| (f.x + f.w / 2.0, f.y + f.h / 2.0)).unwrap_or((0.5, 0.42));
+    let (fx, fy) = focus
+        .map(|f| (f.x + f.w / 2.0, f.y + f.h / 2.0))
+        .unwrap_or((0.5, 0.42));
     let x = (fx - cw * anchor_x).clamp(0.0, 1.0 - cw);
     let y = (fy - ch * 0.45).clamp(0.0, 1.0 - ch);
     RectF::new(x, y, cw, ch)
@@ -171,13 +226,25 @@ fn backdrop(seed: &str, w: u32, h: u32) -> anyhow::Result<Pixmap> {
     let shader = sk::LinearGradient::new(
         sk::Point::from_xy(0.0, 0.0),
         sk::Point::from_xy(w as f32, h as f32),
-        vec![sk::GradientStop::new(0.0, color_alpha(from, 1.0)), sk::GradientStop::new(1.0, color_alpha(to, 1.0))],
+        vec![
+            sk::GradientStop::new(0.0, color_alpha(from, 1.0)),
+            sk::GradientStop::new(1.0, color_alpha(to, 1.0)),
+        ],
         sk::SpreadMode::Pad,
         Transform::identity(),
     )
     .context("backdrop gradient")?;
-    let paint = sk::Paint { shader, anti_alias: true, ..sk::Paint::default() };
-    px.fill_rect(sk::Rect::from_xywh(0.0, 0.0, w as f32, h as f32).context("rect")?, &paint, Transform::identity(), None);
+    let paint = sk::Paint {
+        shader,
+        anti_alias: true,
+        ..sk::Paint::default()
+    };
+    px.fill_rect(
+        sk::Rect::from_xywh(0.0, 0.0, w as f32, h as f32).context("rect")?,
+        &paint,
+        Transform::identity(),
+        None,
+    );
     Ok(px)
 }
 
@@ -190,18 +257,40 @@ fn shade(px: &mut Pixmap, landscape: bool) {
             sk::GradientStop::new(1.0, color_alpha(Rgba(0, 0, 0, 255), alpha)),
         ];
         if let (Some(shader), Some(rect)) = (
-            sk::LinearGradient::new(start, end, stops, sk::SpreadMode::Pad, Transform::identity()),
+            sk::LinearGradient::new(
+                start,
+                end,
+                stops,
+                sk::SpreadMode::Pad,
+                Transform::identity(),
+            ),
             sk::Rect::from_xywh(0.0, 0.0, w, h),
         ) {
-            let paint = sk::Paint { shader, anti_alias: true, ..sk::Paint::default() };
+            let paint = sk::Paint {
+                shader,
+                anti_alias: true,
+                ..sk::Paint::default()
+            };
             px.fill_rect(rect, &paint, Transform::identity(), None);
         }
     };
     if landscape {
-        band(sk::Point::from_xy(w * 0.72, 0.0), sk::Point::from_xy(0.0, 0.0), 0.78);
-        band(sk::Point::from_xy(0.0, h * 0.55), sk::Point::from_xy(0.0, h), 0.45);
+        band(
+            sk::Point::from_xy(w * 0.72, 0.0),
+            sk::Point::from_xy(0.0, 0.0),
+            0.78,
+        );
+        band(
+            sk::Point::from_xy(0.0, h * 0.55),
+            sk::Point::from_xy(0.0, h),
+            0.45,
+        );
     } else {
-        band(sk::Point::from_xy(0.0, h * 0.38), sk::Point::from_xy(0.0, h), 0.86);
+        band(
+            sk::Point::from_xy(0.0, h * 0.38),
+            sk::Point::from_xy(0.0, h),
+            0.86,
+        );
     }
 }
 
@@ -217,12 +306,24 @@ pub fn compose(
     let landscape = w > h;
     let mut px = match source {
         Some((img, focus)) => {
-            let c = focus_crop(img.width(), img.height(), w, h, focus, if landscape { 0.66 } else { 0.5 });
+            let c = focus_crop(
+                img.width(),
+                img.height(),
+                w,
+                h,
+                focus,
+                if landscape { 0.66 } else { 0.5 },
+            );
             let (iw, ih) = (img.width() as f32, img.height() as f32);
             let (x, y) = ((c.x * iw) as u32, (c.y * ih) as u32);
             let cw = ((c.w * iw) as u32).clamp(1, img.width() - x.min(img.width() - 1));
             let ch = ((c.h * ih) as u32).clamp(1, img.height() - y.min(img.height() - 1));
-            let mut out = imageops::resize(&imageops::crop_imm(img, x, y, cw, ch).to_image(), w, h, FilterType::CatmullRom);
+            let mut out = imageops::resize(
+                &imageops::crop_imm(img, x, y, cw, ch).to_image(),
+                w,
+                h,
+                FilterType::CatmullRom,
+            );
             grade(&mut out);
             pixmap_from_rgba(w, h, out.into_raw()).context("thumbnail pixels")?
         }
@@ -233,28 +334,59 @@ pub fn compose(
         return Ok(px);
     }
     let (fw, fh) = (w as f32, h as f32);
-    let (max_w, max_h, bottom) =
-        if landscape { (fw * 0.58, fh * 0.62, fh * 0.9) } else { (fw * 0.88, fh * if w == h { 0.42 } else { 0.3 }, fh * 0.8) };
+    let (max_w, max_h, bottom) = if landscape {
+        (fw * 0.58, fh * 0.62, fh * 0.9)
+    } else {
+        (fw * 0.88, fh * if w == h { 0.42 } else { 0.3 }, fh * 0.8)
+    };
     // Measure the real cap height: layouts can under-report it, and the cover
     // must not push type off its top edge.
     let face = text::face(FontKind::Display);
-    let cap = face.path("H", 100.0, 0.0, 0.0).map(|p| -p.bounds().top() / 100.0).unwrap_or(0.75);
+    let cap = face
+        .path("H", 100.0, 0.0, 0.0)
+        .map(|p| -p.bounds().top() / 100.0)
+        .unwrap_or(0.75);
     let size = fw.min(fh) * 0.2;
-    let lay = text::layout(FontKind::Display, headline, size, max_w, max_h - (cap - face.cap).max(0.0) * size, true);
+    let lay = text::layout(
+        FontKind::Display,
+        headline,
+        size,
+        max_w,
+        max_h - (cap - face.cap).max(0.0) * size,
+        true,
+    );
     let top = bottom - (lay.lines.len().max(1) - 1) as f32 * lay.line_h - cap * lay.size;
     let key = key_word(headline).map(|k| norm(&k));
     let hot: Vec<bool> = lay
         .words
         .iter()
-        .map(|wd| key.as_deref() == Some(norm(&wd.text).as_str()) || wd.text.chars().any(|c| c.is_ascii_digit()))
+        .map(|wd| {
+            key.as_deref() == Some(norm(&wd.text).as_str())
+                || wd.text.chars().any(|c| c.is_ascii_digit())
+        })
         .collect();
-    let color_of = |wi: usize| if hot.get(wi).copied().unwrap_or(false) { accent } else { Rgba::WHITE };
-    let (x, box_w, align) = if landscape { (fw * 0.06, max_w, Align::Left) } else { ((fw - max_w) / 2.0, max_w, Align::Center) };
+    let color_of = |wi: usize| {
+        if hot.get(wi).copied().unwrap_or(false) {
+            accent
+        } else {
+            Rgba::WHITE
+        }
+    };
+    let (x, box_w, align) = if landscape {
+        (fw * 0.06, max_w, Align::Left)
+    } else {
+        ((fw - max_w) / 2.0, max_w, Align::Center)
+    };
     // An accent bar anchors left-aligned type.
     if landscape {
         let bar = cap * lay.size;
         if let Some(r) = sk::Rect::from_xywh(x, top - bar * 0.4, fw * 0.12, (bar * 0.12).max(6.0)) {
-            px.fill_rect(r, &paint(color_alpha(accent, 1.0)), Transform::identity(), None);
+            px.fill_rect(
+                r,
+                &paint(color_alpha(accent, 1.0)),
+                Transform::identity(),
+                None,
+            );
         }
     }
     let opts = DrawOpts {
@@ -266,7 +398,15 @@ pub fn compose(
         reveal_chars: None,
         opacity: 1.0,
     };
-    text::draw_layout(&mut px, &lay, x, bottom - lay.height, box_w, &opts, Transform::identity());
+    text::draw_layout(
+        &mut px,
+        &lay,
+        x,
+        bottom - lay.height,
+        box_w,
+        &opts,
+        Transform::identity(),
+    );
     Ok(px)
 }
 
@@ -276,11 +416,13 @@ fn save(px: Pixmap, out: &Path, jpeg: bool, control: &Arc<Control>) -> anyhow::R
     let staged = StagedFile::new(out, if jpeg { "jpg" } else { "png" })?;
     if jpeg {
         let file = std::fs::File::create(&staged.path)?;
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), 90);
+        let mut enc =
+            image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), 90);
         enc.encode_image(&image::DynamicImage::ImageRgba8(img).to_rgb8())
             .with_context(|| format!("cannot write {}", out.display()))?;
     } else {
-        img.save(&staged.path).with_context(|| format!("cannot write {}", out.display()))?;
+        img.save(&staged.path)
+            .with_context(|| format!("cannot write {}", out.display()))?;
     }
     control.publish(&staged.path, out)
 }
@@ -314,8 +456,18 @@ pub fn render(
     let source = decoded.as_ref().map(|(img, focus)| (img, *focus));
     let line = headline(project);
     control.check()?;
-    save(compose(source, &line, accent, &project.id, w, h)?, out_png, false, control)?;
-    save(compose(source, &line, accent, &project.id, 1280, 720)?, out_jpg, true, control)
+    save(
+        compose(source, &line, accent, &project.id, w, h)?,
+        out_png,
+        false,
+        control,
+    )?;
+    save(
+        compose(source, &line, accent, &project.id, 1280, 720)?,
+        out_jpg,
+        true,
+        control,
+    )
 }
 
 #[cfg(test)]
@@ -324,7 +476,14 @@ mod tests {
 
     #[test]
     fn crop_keeps_aspect_and_stays_inside() {
-        let c = focus_crop(1920, 1080, 1080, 1920, Some(RectF::new(0.85, 0.1, 0.1, 0.2)), 0.5);
+        let c = focus_crop(
+            1920,
+            1080,
+            1080,
+            1920,
+            Some(RectF::new(0.85, 0.1, 0.1, 0.2)),
+            0.5,
+        );
         assert!((c.w * 1920.0 / (c.h * 1080.0) - 1080.0 / 1920.0).abs() < 0.01);
         assert!(c.x >= 0.0 && c.x + c.w <= 1.0 + 1e-6 && c.y >= 0.0 && c.y + c.h <= 1.0 + 1e-6);
         // Pushed as far right as the frame allows, toward the focus.
@@ -339,19 +498,36 @@ mod tests {
         }
         let line = "The 3 rules nobody tells you about money";
         for (w, h) in [(1080, 1920), (1280, 720), (1080, 1080)] {
-            let with = compose(Some((&img, None)), line, Rgba(255, 214, 10, 255), "p1", w, h).unwrap();
+            let with = compose(
+                Some((&img, None)),
+                line,
+                Rgba(255, 214, 10, 255),
+                "p1",
+                w,
+                h,
+            )
+            .unwrap();
             let without = compose(None, line, Rgba(255, 214, 10, 255), "p1", w, h).unwrap();
             assert_eq!((with.width(), with.height()), (w, h));
             assert_eq!((without.width(), without.height()), (w, h));
             // The accent-colored digit lands somewhere on the cover.
-            let yellow = with.pixels().iter().filter(|p| p.red() > 230 && p.green() > 190 && p.blue() < 60).count();
+            let yellow = with
+                .pixels()
+                .iter()
+                .filter(|p| p.red() > 230 && p.green() > 190 && p.blue() < 60)
+                .count();
             assert!(yellow > 200, "{w}x{h}: {yellow}");
         }
     }
 
     #[test]
     fn headline_prefers_the_hook_and_stays_short() {
-        let mut p = Project::new("octopus brains", "", clipcut_core::config::Format::Vertical, 45);
+        let mut p = Project::new(
+            "octopus brains",
+            "",
+            clipcut_core::config::Format::Vertical,
+            45,
+        );
         assert_eq!(headline(&p), "octopus brains");
         p.hooks = vec![clipcut_core::HookOption {
             text: "One two three four five six seven eight, nine!".into(),
@@ -361,7 +537,8 @@ mod tests {
         }];
         p.chosen_hook = Some(0);
         assert_eq!(headline(&p), "One two three four five six seven…");
-        p.hooks[0].text = "X says downloads hit records, but its comeback story has one problem.".into();
+        p.hooks[0].text =
+            "X says downloads hit records, but its comeback story has one problem.".into();
         assert_eq!(headline(&p), "X says downloads hit records");
         p.hooks[0].text = "Is X really back? Downloads say yes, users say no".into();
         assert_eq!(headline(&p), "Is X really back? Downloads say yes");
@@ -383,8 +560,14 @@ mod tests {
             .unwrap()
         };
         let mut p = Project::new("t", "", clipcut_core::config::Format::Vertical, 45);
-        p.beats = vec![beat("b1", "meme", "assets/meme.png"), beat("b2", "image", "assets/photo.jpg")];
-        assert_eq!(pick_source(&p, &dir, None).unwrap().path, dir.join("assets/photo.jpg"));
+        p.beats = vec![
+            beat("b1", "meme", "assets/meme.png"),
+            beat("b2", "image", "assets/photo.jpg"),
+        ];
+        assert_eq!(
+            pick_source(&p, &dir, None).unwrap().path,
+            dir.join("assets/photo.jpg")
+        );
         p.beats.truncate(1);
         assert!(pick_source(&p, &dir, None).is_none());
         let _ = std::fs::remove_dir_all(dir);

@@ -302,12 +302,12 @@ pub fn parse_reset_time(text: &str) -> Option<DateTime<Utc>> {
         c == '|' || c == ':' || c == ' ' || c == ',' || c == ';' || c == '\n' || c == '\r'
     }) {
         let trimmed = part.trim();
-        if trimmed.len() == 10 && trimmed.chars().all(|c| c.is_ascii_digit()) {
-            if let Ok(ts) = trimmed.parse::<i64>() {
-                if (1_600_000_000..=4_000_000_000).contains(&ts) {
-                    return DateTime::from_timestamp(ts, 0);
-                }
-            }
+        if trimmed.len() == 10
+            && trimmed.chars().all(|c| c.is_ascii_digit())
+            && let Ok(ts) = trimmed.parse::<i64>()
+            && (1_600_000_000..=4_000_000_000).contains(&ts)
+        {
+            return DateTime::from_timestamp(ts, 0);
         }
     }
 
@@ -316,10 +316,10 @@ pub fn parse_reset_time(text: &str) -> Option<DateTime<Utc>> {
         let clean = word.trim_matches(|c: char| {
             !c.is_alphanumeric() && c != '-' && c != ':' && c != '+' && c != 'Z'
         });
-        if clean.contains('T') {
-            if let Ok(dt) = DateTime::parse_from_rfc3339(clean) {
-                return Some(dt.with_timezone(&Utc));
-            }
+        if clean.contains('T')
+            && let Ok(dt) = DateTime::parse_from_rfc3339(clean)
+        {
+            return Some(dt.with_timezone(&Utc));
         }
     }
 
@@ -342,44 +342,41 @@ pub fn parse_reset_time(text: &str) -> Option<DateTime<Utc>> {
             if i - start <= 2 {
                 let hour_str = &lower[start..i];
                 let min_str = &lower[i + 1..i + 3];
-                if let (Ok(mut hour), Ok(min)) =
-                    (hour_str.parse::<u32>(), min_str.parse::<u32>())
+                if let (Ok(mut hour), Ok(min)) = (hour_str.parse::<u32>(), min_str.parse::<u32>())
+                    && min < 60
                 {
-                    if min < 60 {
-                        let mut rest = &lower[i + 3..];
-                        if rest.starts_with(':')
-                            && rest.len() >= 3
-                            && rest.as_bytes()[1].is_ascii_digit()
-                            && rest.as_bytes()[2].is_ascii_digit()
-                        {
-                            rest = &rest[3..];
+                    let mut rest = &lower[i + 3..];
+                    if rest.starts_with(':')
+                        && rest.len() >= 3
+                        && rest.as_bytes()[1].is_ascii_digit()
+                        && rest.as_bytes()[2].is_ascii_digit()
+                    {
+                        rest = &rest[3..];
+                    }
+                    let rest_trimmed = rest.trim_start();
+                    let is_pm = rest_trimmed.starts_with("pm");
+                    let is_am = rest_trimmed.starts_with("am");
+                    if is_pm {
+                        if hour < 12 {
+                            hour += 12;
                         }
-                        let rest_trimmed = rest.trim_start();
-                        let is_pm = rest_trimmed.starts_with("pm");
-                        let is_am = rest_trimmed.starts_with("am");
-                        if is_pm {
-                            if hour < 12 {
-                                hour += 12;
-                            }
-                        } else if is_am && hour == 12 {
-                            hour = 0;
-                        }
-                        if hour < 24 {
-                            let now_local = Local::now();
-                            if let Some(target) = now_local.date_naive().and_hms_opt(hour, min, 0) {
-                                let target_dt = if target <= now_local.naive_local() {
-                                    (now_local.date_naive() + chrono::Duration::days(1))
-                                        .and_hms_opt(hour, min, 0)
-                                } else {
-                                    Some(target)
-                                };
-                                if let Some(target_dt) = target_dt {
-                                    if let Some(local_res) =
-                                        Local.from_local_datetime(&target_dt).single()
-                                    {
-                                        return Some(local_res.with_timezone(&Utc));
-                                    }
-                                }
+                    } else if is_am && hour == 12 {
+                        hour = 0;
+                    }
+                    if hour < 24 {
+                        let now_local = Local::now();
+                        if let Some(target) = now_local.date_naive().and_hms_opt(hour, min, 0) {
+                            let target_dt = if target <= now_local.naive_local() {
+                                (now_local.date_naive() + chrono::Duration::days(1))
+                                    .and_hms_opt(hour, min, 0)
+                            } else {
+                                Some(target)
+                            };
+                            if let Some(target_dt) = target_dt
+                                && let Some(local_res) =
+                                    Local.from_local_datetime(&target_dt).single()
+                            {
+                                return Some(local_res.with_timezone(&Utc));
                             }
                         }
                     }

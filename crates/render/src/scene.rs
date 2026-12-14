@@ -332,8 +332,10 @@ impl Scene {
                     SpreadMode::Pad,
                     Transform::identity(),
                 ) {
-                    let mut p = sk::Paint::default();
-                    p.shader = shader;
+                    let p = sk::Paint {
+                        shader,
+                        ..sk::Paint::default()
+                    };
                     let mut st2 = st;
                     st2.rot = 0.0;
                     let mut mo2 = mo;
@@ -694,7 +696,9 @@ impl Scene {
                 CaptionPreset::Pop if is_active => CapFill::Solid(style.accent),
                 CaptionPreset::Hormozi if is_active => CapFill::Solid(Rgba(14, 14, 14, 255)),
                 CaptionPreset::Mrbeast if is_active => CapFill::Solid(cycle[wi % cycle.len()]),
-                CaptionPreset::Pop | CaptionPreset::Hormozi | CaptionPreset::Mrbeast if cw.emphasis => {
+                CaptionPreset::Pop | CaptionPreset::Hormozi | CaptionPreset::Mrbeast
+                    if cw.emphasis =>
+                {
                     CapFill::Solid(emphasis)
                 }
                 CaptionPreset::Minimal => CapFill::Solid(style.color),
@@ -742,8 +746,20 @@ impl Scene {
             let wt = item.t;
             if let Some(b) = &item.boxed {
                 let st = wt.pre_translate(0.0, size * 0.06);
-                fb.fill_path(b, &paint(sk::Color::from_rgba8(0, 0, 0, 110)), sk::FillRule::Winding, st, None);
-                fb.fill_path(b, &paint(color(style.accent)), sk::FillRule::Winding, wt, None);
+                fb.fill_path(
+                    b,
+                    &paint(sk::Color::from_rgba8(0, 0, 0, 110)),
+                    sk::FillRule::Winding,
+                    st,
+                    None,
+                );
+                fb.fill_path(
+                    b,
+                    &paint(color(style.accent)),
+                    sk::FillRule::Winding,
+                    wt,
+                    None,
+                );
             }
             if preset == CaptionPreset::Minimal {
                 // A soft two-step shadow instead of an outline.
@@ -754,7 +770,11 @@ impl Scene {
                 }
             } else if item.boxed.is_none() {
                 let shadow = paint(sk::Color::from_rgba8(0, 0, 0, 120));
-                let drop = if preset == CaptionPreset::Mrbeast { 0.1 } else { 0.07 };
+                let drop = if preset == CaptionPreset::Mrbeast {
+                    0.1
+                } else {
+                    0.07
+                };
                 let st = wt.pre_translate(0.0, size * drop);
                 fb.stroke_path(&item.path, &shadow, &text::stroke(stroke_w), st, None);
                 fb.stroke_path(&item.path, &stroke_paint, &text::stroke(stroke_w), wt, None);
@@ -809,7 +829,11 @@ enum CapFill {
     /// Not yet spoken (karaoke).
     Dim,
     /// Spoken part on the left of `x0..x1` in the accent color.
-    Wipe { x0: f32, x1: f32, p: f32 },
+    Wipe {
+        x0: f32,
+        x1: f32,
+        p: f32,
+    },
 }
 
 fn paint_c(c: Rgba) -> sk::Paint<'static> {
@@ -1325,7 +1349,7 @@ fn render_icon(path: &Path, bw: u32, bh: u32, tint: Option<Rgba>) -> Option<Spri
         &mut icon.as_mut(),
     );
     if let Some(c) = tint {
-        for p in icon.data_mut().chunks_exact_mut(4) {
+        for p in icon.data_mut().as_chunks_mut::<4>().0 {
             let a = (p[3] as u32 * c.3 as u32 + 127) / 255;
             p[3] = a as u8;
             p[0] = ((c.0 as u32 * a + 127) / 255) as u8;
@@ -1336,7 +1360,7 @@ fn render_icon(path: &Path, bw: u32, bh: u32, tint: Option<Rgba>) -> Option<Spri
     // Soft drop shadow under the icon.
     let mut out = Pixmap::new(pw, ph)?;
     let mut shadow = icon.clone();
-    for p in shadow.data_mut().chunks_exact_mut(4) {
+    for p in shadow.data_mut().as_chunks_mut::<4>().0 {
         let a = (p[3] as f32 * 0.6) as u8;
         p.copy_from_slice(&[0, 0, 0, a]);
     }
@@ -1423,7 +1447,6 @@ fn card_res(bw: u32, bh: u32, c: CardStyle) -> CardRes {
 
 /// Layout of a meme card: caption band on top, media below; rects box-local.
 pub struct MemeLayout {
-    pub band_h: f32,
     pub caption: Option<(Layout, f32, f32)>,
     pub top: Option<Layout>,
     pub bottom: Option<Layout>,
@@ -1492,7 +1515,6 @@ pub fn meme_layout(
         })
     };
     MemeLayout {
-        band_h,
         top: classic(top),
         bottom: classic(bottom),
         caption,
@@ -1629,7 +1651,8 @@ pub fn group_captions(tl: &Timeline) -> Vec<CapGroup> {
         }
         if let Some(&last) = cur.last() {
             let gap = w.start_s - words[last].end_s;
-            if cur.len() >= max_words || chars + clean.chars().count() + 1 > max_chars || gap > 0.45 {
+            if cur.len() >= max_words || chars + clean.chars().count() + 1 > max_chars || gap > 0.45
+            {
                 groups.push(CapGroup {
                     words: std::mem::take(&mut cur),
                     start: 0.0,

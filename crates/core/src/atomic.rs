@@ -14,7 +14,10 @@ impl TemporaryFile {
     /// Create synchronously so cancellation cannot strand an in-flight async
     /// file creation before its cleanup guard exists.
     pub fn create(dest: &Path, private: bool) -> std::io::Result<(Self, File)> {
-        let parent = dest.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let parent = dest
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
         std::fs::create_dir_all(parent)?;
         for _ in 0..8 {
             let path = parent.join(format!(".clipcut-{}.tmp", uuid::Uuid::new_v4().simple()));
@@ -29,7 +32,10 @@ impl TemporaryFile {
             let _ = private;
             match options.open(&path) {
                 Ok(file) => {
-                    let temp = Self { path, committed: false };
+                    let temp = Self {
+                        path,
+                        committed: false,
+                    };
                     #[cfg(unix)]
                     if private {
                         use std::os::unix::fs::PermissionsExt;
@@ -41,7 +47,10 @@ impl TemporaryFile {
                 Err(e) => return Err(e),
             }
         }
-        Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "could not create a unique temporary file"))
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "could not create a unique temporary file",
+        ))
     }
 
     pub fn commit(mut self, dest: &Path) -> std::io::Result<()> {
@@ -137,7 +146,10 @@ mod tests {
         let dest = dir.path().join("nested/deeper/config.json");
         write(&dest, b"complete", false).unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"complete");
-        assert_eq!(std::fs::read_dir(dest.parent().unwrap()).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+            1
+        );
     }
 
     #[cfg(unix)]
@@ -147,6 +159,9 @@ mod tests {
         let dir = TestDir::new();
         let (temp, file) = TemporaryFile::create(&dir.path().join("keys.json"), true).unwrap();
         assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(std::fs::metadata(&temp.path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&temp.path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 }

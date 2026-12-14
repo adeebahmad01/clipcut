@@ -138,7 +138,10 @@ pub fn parse_every(s: &str) -> Result<u32, String> {
         Some((i, c @ ('m' | 'h' | 'd'))) => (&s[..i], c),
         _ => (s.as_str(), 'm'),
     };
-    let n: u32 = n.trim().parse().map_err(|_| "use 90m, 2h or 1d".to_string())?;
+    let n: u32 = n
+        .trim()
+        .parse()
+        .map_err(|_| "use 90m, 2h or 1d".to_string())?;
     let minutes = match unit {
         'h' => n.checked_mul(60),
         'd' => n.checked_mul(24 * 60),
@@ -198,7 +201,10 @@ pub(crate) async fn api(
 
 /// Sends a request to the running app and returns its JSON, or its error.
 async fn api_send(req: reqwest::RequestBuilder) -> anyhow::Result<Value> {
-    let resp = req.send().await.context("could not reach the running app")?;
+    let resp = req
+        .send()
+        .await
+        .context("could not reach the running app")?;
     let status = resp.status();
     let value: Value = resp.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
@@ -419,7 +425,11 @@ async fn drain(state: &AppState, ours: &[QueueItem]) -> anyhow::Result<()> {
             }
         }
     }
-    anyhow::ensure!(failed == 0, "{failed} of {} videos didn't finish", ours.len());
+    anyhow::ensure!(
+        failed == 0,
+        "{failed} of {} videos didn't finish",
+        ours.len()
+    );
     Ok(())
 }
 
@@ -522,8 +532,12 @@ async fn connect(state: &AppState) -> anyhow::Result<()> {
     let app = running_app(state).await;
     let (url, listener) = match &app {
         Some(base) => {
-            let v = api(reqwest::Method::POST, &format!("{base}/publish/youtube/connect"), None)
-                .await?;
+            let v = api(
+                reqwest::Method::POST,
+                &format!("{base}/publish/youtube/connect"),
+                None,
+            )
+            .await?;
             (v["url"].as_str().unwrap_or_default().to_string(), None)
         }
         None => {
@@ -560,8 +574,12 @@ async fn connect(state: &AppState) -> anyhow::Result<()> {
             let waited = async {
                 loop {
                     tokio::time::sleep(Duration::from_secs(2)).await;
-                    let s = api(reqwest::Method::GET, &format!("{base}/publish/youtube"), None)
-                        .await?;
+                    let s = api(
+                        reqwest::Method::GET,
+                        &format!("{base}/publish/youtube"),
+                        None,
+                    )
+                    .await?;
                     if s["connected"].as_bool() == Some(true) {
                         return anyhow::Ok(s);
                     }
@@ -3695,7 +3713,9 @@ mod tests {
     fn a_start_time_needs_publish() {
         assert!(privacy_plan(None, Some(Utc::now())).is_err());
         assert!(privacy_plan(Some("secret".into()), None).is_err());
-        let plan = privacy_plan(Some("Unlisted".into()), None).unwrap().unwrap();
+        let plan = privacy_plan(Some("Unlisted".into()), None)
+            .unwrap()
+            .unwrap();
         assert_eq!(plan.privacy, "unlisted");
     }
 

@@ -308,7 +308,13 @@ mod tests {
         assert!(validate(&json!({"found":false}), &moment()).is_err());
         let moment = json!({"start":1.5,"end":30,"title":"t","hook":"h","reason":"r"});
         assert!(validate(&json!({"moments":[moment]}), &highlights()).is_ok());
-        assert!(validate(&json!({"moments":[{"start":"0:01","end":30,"title":"t","hook":"h","reason":"r"}]}), &highlights()).is_err());
+        assert!(
+            validate(
+                &json!({"moments":[{"start":"0:01","end":30,"title":"t","hook":"h","reason":"r"}]}),
+                &highlights()
+            )
+            .is_err()
+        );
     }
 
     #[test]

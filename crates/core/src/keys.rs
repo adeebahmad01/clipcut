@@ -15,12 +15,21 @@ pub const MAX_KEY_LENGTH: usize = 4096;
 /// Services that accept keys. All have free tiers; none are required.
 pub const KNOWN_SERVICES: &[(&str, &str)] = &[
     ("giphy", "GIPHY — GIF search (developers.giphy.com)"),
-    ("tenor", "Tenor — GIF search fallback (Google Cloud API key)"),
+    (
+        "tenor",
+        "Tenor — GIF search fallback (Google Cloud API key)",
+    ),
     ("pexels", "Pexels — stock video/photos (pexels.com/api)"),
-    ("pixabay", "Pixabay — stock video fallback (pixabay.com/api/docs)"),
+    (
+        "pixabay",
+        "Pixabay — stock video fallback (pixabay.com/api/docs)",
+    ),
     ("unsplash", "Unsplash — photos (optional)"),
     ("tavily", "Tavily — web search fallback (optional)"),
-    ("brave", "Brave Search — web/image search fallback (optional)"),
+    (
+        "brave",
+        "Brave Search — web/image search fallback (optional)",
+    ),
 ];
 
 /// Error a provider adapter returns for a non-success HTTP status so the pool
@@ -95,7 +104,10 @@ impl KeyStore {
             let entry = clean.services.entry(service).or_default();
             for key in keys {
                 let key = key.trim();
-                if !key.is_empty() && entry.len() < MAX_KEYS_PER_SERVICE && !entry.iter().any(|k| k == key) {
+                if !key.is_empty()
+                    && entry.len() < MAX_KEYS_PER_SERVICE
+                    && !entry.iter().any(|k| k == key)
+                {
                     entry.push(key.to_string());
                 }
             }
@@ -107,7 +119,13 @@ impl KeyStore {
 
 impl std::fmt::Debug for KeyStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_map().entries(self.services.iter().map(|(service, keys)| (service, keys.len()))).finish()
+        f.debug_map()
+            .entries(
+                self.services
+                    .iter()
+                    .map(|(service, keys)| (service, keys.len())),
+            )
+            .finish()
     }
 }
 
@@ -146,7 +164,13 @@ pub struct KeyStatus {
 impl KeyPool {
     pub fn load(path: PathBuf) -> anyhow::Result<Self> {
         let store = KeyStore::load(&path)?;
-        Ok(Self { path, state: Arc::new(Mutex::new(PoolState { store, ..Default::default() })) })
+        Ok(Self {
+            path,
+            state: Arc::new(Mutex::new(PoolState {
+                store,
+                ..Default::default()
+            })),
+        })
     }
 
     pub fn store(&self) -> KeyStore {
@@ -160,12 +184,22 @@ impl KeyPool {
         // atomic disk write, and do not clear state when saving fails.
         let mut state = self.state.lock().unwrap();
         store.save(&self.path)?;
-        *state = PoolState { store, generation: state.generation.wrapping_add(1), ..Default::default() };
+        *state = PoolState {
+            store,
+            generation: state.generation.wrapping_add(1),
+            ..Default::default()
+        };
         Ok(())
     }
 
     pub fn has(&self, service: &str) -> bool {
-        self.state.lock().unwrap().store.services.get(service).is_some_and(|k| k.iter().any(|k| !k.trim().is_empty()))
+        self.state
+            .lock()
+            .unwrap()
+            .store
+            .services
+            .get(service)
+            .is_some_and(|k| k.iter().any(|k| !k.trim().is_empty()))
     }
 
     pub fn status(&self) -> Vec<KeyStatus> {
@@ -177,15 +211,29 @@ impl KeyPool {
                 let s = state.slots.get(&(service.clone(), slot));
                 let label = match s {
                     Some(s) if s.invalid => "invalid",
-                    Some(SlotState { cooldown_until: Some(t), .. }) if *t > now => "cooling_down",
+                    Some(SlotState {
+                        cooldown_until: Some(t),
+                        ..
+                    }) if *t > now => "cooling_down",
                     _ => "ready",
                 };
                 let hint = if key.chars().count() <= 4 {
                     "****".to_string()
                 } else {
-                    key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect()
+                    key.chars()
+                        .rev()
+                        .take(4)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect()
                 };
-                out.push(KeyStatus { service: service.clone(), slot, hint, state: label });
+                out.push(KeyStatus {
+                    service: service.clone(),
+                    slot,
+                    hint,
+                    state: label,
+                });
             }
         }
         out
@@ -206,18 +254,30 @@ impl KeyPool {
             }
             let usable = match state.slots.get(&(service.to_string(), slot)) {
                 Some(s) if s.invalid => false,
-                Some(SlotState { cooldown_until: Some(t), .. }) => *t <= now,
+                Some(SlotState {
+                    cooldown_until: Some(t),
+                    ..
+                }) => *t <= now,
                 _ => true,
             };
             if usable {
-                state.next.insert(service.to_string(), (slot + 1) % keys.len());
+                state
+                    .next
+                    .insert(service.to_string(), (slot + 1) % keys.len());
                 return Some((slot, keys[slot].trim().to_string(), state.generation));
             }
         }
         None
     }
 
-    fn mark(&self, service: &str, slot: usize, generation: u64, invalid: bool, cooldown: Option<Duration>) {
+    fn mark(
+        &self,
+        service: &str,
+        slot: usize,
+        generation: u64,
+        invalid: bool,
+        cooldown: Option<Duration>,
+    ) {
         let mut state = self.state.lock().unwrap();
         if state.generation != generation {
             return;
@@ -244,7 +304,9 @@ impl KeyPool {
     {
         let mut last: Option<anyhow::Error> = None;
         for _ in 0..MAX_KEYS_PER_SERVICE {
-            let Some((slot, key, generation)) = self.next_key(service) else { break };
+            let Some((slot, key, generation)) = self.next_key(service) else {
+                break;
+            };
             match request(key).await {
                 Ok(v) => {
                     self.mark(service, slot, generation, false, None);
@@ -254,10 +316,20 @@ impl KeyPool {
                     let status = err.downcast_ref::<ProviderError>().map(|e| e.status);
                     match status {
                         Some(401 | 403) => self.mark(service, slot, generation, true, None),
-                        Some(408 | 429) => {
-                            self.mark(service, slot, generation, false, Some(Duration::from_secs(15 * 60)))
-                        }
-                        Some(500..=599) => self.mark(service, slot, generation, false, Some(Duration::from_secs(60))),
+                        Some(408 | 429) => self.mark(
+                            service,
+                            slot,
+                            generation,
+                            false,
+                            Some(Duration::from_secs(15 * 60)),
+                        ),
+                        Some(500..=599) => self.mark(
+                            service,
+                            slot,
+                            generation,
+                            false,
+                            Some(Duration::from_secs(60)),
+                        ),
                         _ => return Err(err),
                     }
                     last = Some(err);
@@ -274,7 +346,12 @@ mod tests {
     use crate::test_support::TestDir;
 
     fn store(keys: &[&str]) -> KeyStore {
-        KeyStore { services: BTreeMap::from([("giphy".into(), keys.iter().map(|k| k.to_string()).collect())]) }
+        KeyStore {
+            services: BTreeMap::from([(
+                "giphy".into(),
+                keys.iter().map(|k| k.to_string()).collect(),
+            )]),
+        }
     }
 
     fn pool(keys: &[&str]) -> (TestDir, KeyPool) {
@@ -286,7 +363,12 @@ mod tests {
     }
 
     fn error(status: u16) -> anyhow::Error {
-        ProviderError { service: "giphy".into(), status, message: "test error".into() }.into()
+        ProviderError {
+            service: "giphy".into(),
+            status,
+            message: "test error".into(),
+        }
+        .into()
     }
 
     #[test]
@@ -308,25 +390,40 @@ mod tests {
         .unwrap();
         let store = KeyStore::load(&path).unwrap();
         assert_eq!(store.services.len(), 1);
-        assert_eq!(store.services["giphy"], ["one", "two", "three", "four", "five"]);
-        assert_eq!(KeyPool::load(path).unwrap().status().len(), MAX_KEYS_PER_SERVICE);
+        assert_eq!(
+            store.services["giphy"],
+            ["one", "two", "three", "four", "five"]
+        );
+        assert_eq!(
+            KeyPool::load(path).unwrap().status().len(),
+            MAX_KEYS_PER_SERVICE
+        );
     }
 
     #[test]
     fn saved_store_uses_the_same_normalization_as_loaded_store() {
         let dir = TestDir::new();
         let path = dir.path().join("keys.json");
-        let original = store(&["  one  ", "one", "", " two ", "three", "four", "five", "six"]);
+        let original = store(&[
+            "  one  ", "one", "", " two ", "three", "four", "five", "six",
+        ]);
         original.save(&path).unwrap();
         let persisted: KeyStore = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(persisted.services["giphy"], ["one", "two", "three", "four", "five"]);
+        assert_eq!(
+            persisted.services["giphy"],
+            ["one", "two", "three", "four", "five"]
+        );
         assert_eq!(original.services["giphy"].len(), 8);
     }
 
     #[test]
     fn validates_token_size_and_control_characters_without_leaking_keys() {
         store(&[&"a".repeat(MAX_KEY_LENGTH)]).validate().unwrap();
-        for secret in ["a".repeat(MAX_KEY_LENGTH + 1), "private\nsecret".into(), "private\0secret".into()] {
+        for secret in [
+            "a".repeat(MAX_KEY_LENGTH + 1),
+            "private\nsecret".into(),
+            "private\0secret".into(),
+        ] {
             let message = store(&[&secret]).validate().unwrap_err().to_string();
             assert!(!message.contains(&secret));
             assert!(message.contains("giphy"));
@@ -340,7 +437,11 @@ mod tests {
         let path = dir.path().join("keys.json");
         store(&["original"]).save(&path).unwrap();
         let bytes = std::fs::read(&path).unwrap();
-        assert!(store(&[&"a".repeat(MAX_KEY_LENGTH + 1)]).save(&path).is_err());
+        assert!(
+            store(&[&"a".repeat(MAX_KEY_LENGTH + 1)])
+                .save(&path)
+                .is_err()
+        );
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         assert_eq!(dir.entries(), vec![path]);
     }
@@ -372,7 +473,9 @@ mod tests {
 
     #[test]
     fn known_services_only_advertise_real_adapters() {
-        for service in ["giphy", "tenor", "pexels", "pixabay", "unsplash", "brave", "tavily"] {
+        for service in [
+            "giphy", "tenor", "pexels", "pixabay", "unsplash", "brave", "tavily",
+        ] {
             assert!(KNOWN_SERVICES.iter().any(|(name, _)| *name == service));
         }
         assert!(!KNOWN_SERVICES.iter().any(|(name, _)| *name == "freesound"));
@@ -385,14 +488,28 @@ mod tests {
         for (service, label) in KNOWN_SERVICES {
             let name = label.split(" — ").next().unwrap_or(label);
             let row = format!("| {name} | `{service}` |");
-            assert!(text.contains(&row), "README.md has no table row for {service}: {row}");
+            assert!(
+                text.contains(&row),
+                "README.md has no table row for {service}: {row}"
+            );
         }
         // The app and the CLI list the same services as this table.
-        let web = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/web/app.js"))
-            .expect("app.js");
-        let list = web.split("k.services.filter((svc) => [").nth(1).expect("key service filter").split(']').next().unwrap();
+        let web = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/web/app.js"),
+        )
+        .expect("app.js");
+        let list = web
+            .split("k.services.filter((svc) => [")
+            .nth(1)
+            .expect("key service filter")
+            .split(']')
+            .next()
+            .unwrap();
         for (service, _) in KNOWN_SERVICES {
-            assert!(list.contains(&format!("'{service}'")), "Settings → Keys does not show {service}");
+            assert!(
+                list.contains(&format!("'{service}'")),
+                "Settings → Keys does not show {service}"
+            );
         }
     }
 
@@ -400,7 +517,10 @@ mod tests {
     async fn rotates_healthy_keys_round_robin() {
         let (_dir, pool) = pool(&["first", "second", "third"]);
         for expected in ["first", "second", "third", "first", "second"] {
-            let value = pool.with_key("giphy", |key| async move { Ok(key) }).await.unwrap();
+            let value = pool
+                .with_key("giphy", |key| async move { Ok(key) })
+                .await
+                .unwrap();
             assert_eq!(value, expected);
         }
         assert!(pool.has("giphy"));
@@ -427,8 +547,16 @@ mod tests {
             .unwrap();
         assert_eq!(result, "third");
         assert_eq!(attempted, ["first", "second", "third"]);
-        assert_eq!(pool.status().iter().map(|s| s.state).collect::<Vec<_>>(), ["invalid", "invalid", "ready"]);
-        assert_eq!(pool.with_key("giphy", |key| async move { Ok(key) }).await.unwrap(), "third");
+        assert_eq!(
+            pool.status().iter().map(|s| s.state).collect::<Vec<_>>(),
+            ["invalid", "invalid", "ready"]
+        );
+        assert_eq!(
+            pool.with_key("giphy", |key| async move { Ok(key) })
+                .await
+                .unwrap(),
+            "third"
+        );
     }
 
     #[tokio::test]
@@ -436,16 +564,37 @@ mod tests {
         for status in [408, 429, 500, 503, 599] {
             let (_dir, pool) = pool(&["first", "second"]);
             let result = pool
-                .with_key("giphy", |key| async move { if key == "first" { Err(error(status)) } else { Ok(key) } })
+                .with_key("giphy", |key| async move {
+                    if key == "first" {
+                        Err(error(status))
+                    } else {
+                        Ok(key)
+                    }
+                })
                 .await
                 .unwrap();
             assert_eq!(result, "second");
             assert_eq!(pool.status()[0].state, "cooling_down");
-            assert_eq!(pool.with_key("giphy", |key| async move { Ok(key) }).await.unwrap(), "second");
-            pool.state.lock().unwrap().slots.get_mut(&("giphy".into(), 0)).unwrap().cooldown_until =
-                Some(Instant::now() - Duration::from_secs(1));
+            assert_eq!(
+                pool.with_key("giphy", |key| async move { Ok(key) })
+                    .await
+                    .unwrap(),
+                "second"
+            );
+            pool.state
+                .lock()
+                .unwrap()
+                .slots
+                .get_mut(&("giphy".into(), 0))
+                .unwrap()
+                .cooldown_until = Some(Instant::now() - Duration::from_secs(1));
             assert_eq!(pool.status()[0].state, "ready");
-            assert_eq!(pool.with_key("giphy", |key| async move { Ok(key) }).await.unwrap(), "first");
+            assert_eq!(
+                pool.with_key("giphy", |key| async move { Ok(key) })
+                    .await
+                    .unwrap(),
+                "first"
+            );
         }
     }
 
@@ -506,21 +655,45 @@ mod tests {
         let (slot, _, generation) = pool.next_key("giphy").unwrap();
         pool.mark("giphy", slot, generation, true, None);
         pool.replace(store(&["new-first", "new-second"])).unwrap();
-        pool.mark("giphy", slot, generation, true, Some(Duration::from_secs(900)));
+        pool.mark(
+            "giphy",
+            slot,
+            generation,
+            true,
+            Some(Duration::from_secs(900)),
+        );
         assert!(pool.status().iter().all(|s| s.state == "ready"));
         assert_eq!(pool.next_key("giphy").unwrap().1, "new-first");
-        assert_eq!(KeyStore::load(&pool.path).unwrap().services, pool.store().services);
+        assert_eq!(
+            KeyStore::load(&pool.path).unwrap().services,
+            pool.store().services
+        );
     }
 
     #[test]
     fn late_success_or_shorter_cooldown_cannot_clear_cooldown() {
         let (_dir, pool) = pool(&["first"]);
         let (slot, _, generation) = pool.next_key("giphy").unwrap();
-        pool.mark("giphy", slot, generation, false, Some(Duration::from_secs(900)));
+        pool.mark(
+            "giphy",
+            slot,
+            generation,
+            false,
+            Some(Duration::from_secs(900)),
+        );
         let until = pool.state.lock().unwrap().slots[&("giphy".into(), slot)].cooldown_until;
         pool.mark("giphy", slot, generation, false, None);
-        pool.mark("giphy", slot, generation, false, Some(Duration::from_secs(60)));
-        assert_eq!(pool.state.lock().unwrap().slots[&("giphy".into(), slot)].cooldown_until, until);
+        pool.mark(
+            "giphy",
+            slot,
+            generation,
+            false,
+            Some(Duration::from_secs(60)),
+        );
+        assert_eq!(
+            pool.state.lock().unwrap().slots[&("giphy".into(), slot)].cooldown_until,
+            until
+        );
         assert!(pool.next_key("giphy").is_none());
     }
 
@@ -528,7 +701,10 @@ mod tests {
     fn failed_replacement_preserves_pool_and_disk() {
         let (_dir, pool) = pool(&["first"]);
         let original = pool.store().services;
-        assert!(pool.replace(store(&[&"a".repeat(MAX_KEY_LENGTH + 1)])).is_err());
+        assert!(
+            pool.replace(store(&[&"a".repeat(MAX_KEY_LENGTH + 1)]))
+                .is_err()
+        );
         assert_eq!(pool.store().services, original);
         assert_eq!(KeyStore::load(&pool.path).unwrap().services, original);
     }
@@ -542,7 +718,10 @@ mod tests {
                 scope.spawn(move || pool.replace(store(&[&format!("replacement-{i}")])).unwrap());
             }
         });
-        assert_eq!(KeyStore::load(&pool.path).unwrap().services, pool.store().services);
+        assert_eq!(
+            KeyStore::load(&pool.path).unwrap().services,
+            pool.store().services
+        );
     }
 
     #[cfg(unix)]
@@ -552,13 +731,22 @@ mod tests {
         let dir = TestDir::new();
         let path = dir.path().join("keys.json");
         store(&["secret"]).save(&path).unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         KeyStore::load(&path).unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
         store(&["replacement"]).save(&path).unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         assert_eq!(dir.entries(), vec![path]);
     }
 }

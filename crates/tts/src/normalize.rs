@@ -102,10 +102,10 @@ pub fn normalize_words(text: &str) -> Vec<SpokenWord> {
         let next_core = tokens.get(i + 1).map(|t| split_punct(t).1).unwrap_or("");
         let mut punct = strongest_punct(trail);
         // Opening paren/bracket acts like a comma before it.
-        if lead.contains(['(', '[']) {
-            if let Some(prev) = out.last_mut() {
-                prev.punct.get_or_insert(',');
-            }
+        if lead.contains(['(', '['])
+            && let Some(prev) = out.last_mut()
+        {
+            prev.punct.get_or_insert(',');
         }
         if trail.contains([')', ']']) && punct.is_none() {
             punct = Some(',');
@@ -206,10 +206,10 @@ fn split_punct(token: &str) -> (&str, &str, &str) {
         .unwrap_or(0);
     let (mut core, mut trail) = (&rest[..end], &rest[end..]);
     // Keep a trailing period that is part of an abbreviation ("etc.", "U.S.").
-    if trail.starts_with('.') && abbreviation(&format!("{core}.")).is_some() {
-        core = &rest[..end + 1];
-        trail = &rest[end + 1..];
-    } else if trail.starts_with('.') && is_dotted_initialism(&format!("{core}.")) {
+    if trail.starts_with('.')
+        && (abbreviation(&format!("{core}.")).is_some()
+            || is_dotted_initialism(&format!("{core}.")))
+    {
         core = &rest[..end + 1];
         trail = &rest[end + 1..];
     }
@@ -361,10 +361,8 @@ fn expand_core(
     if let Some(a) = abbreviation(core) {
         return (a.to_string(), core.ends_with('.'));
     }
-    if core == "No." || core == "no." {
-        if next.starts_with(|c: char| c.is_ascii_digit()) {
-            return ("number".into(), true);
-        }
+    if (core == "No." || core == "no.") && next.starts_with(|c: char| c.is_ascii_digit()) {
+        return ("number".into(), true);
     }
     if is_dotted_initialism(core) {
         let letters: Vec<String> = core
@@ -568,11 +566,11 @@ fn expand_core(
             decimal_words(n, frac)
         };
         // "5 km": the unit is the next token; speak it as a word there.
-        if let Some(u) = unit_word(next, n == 1 && frac.is_none()) {
-            if next.chars().count() <= 4 || next.starts_with('°') {
-                *skip_next = true;
-                return (format!("{neg}{words} {u}"), false);
-            }
+        if let Some(u) = unit_word(next, n == 1 && frac.is_none())
+            && (next.chars().count() <= 4 || next.starts_with('°'))
+        {
+            *skip_next = true;
+            return (format!("{neg}{words} {u}"), false);
         }
         return (format!("{neg}{words}"), false);
     }
@@ -645,7 +643,7 @@ fn below_thousand(n: u64) -> String {
 fn below_hundred(n: u64) -> String {
     if n < 20 {
         ONES[n as usize].to_string()
-    } else if n % 10 == 0 {
+    } else if n.is_multiple_of(10) {
         TENS[(n / 10) as usize].to_string()
     } else {
         format!("{}-{}", TENS[(n / 10) as usize], ONES[(n % 10) as usize])

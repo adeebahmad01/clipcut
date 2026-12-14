@@ -119,7 +119,9 @@ pub async fn create(
         Ok(picks) if !picks.is_empty() => picks,
         Ok(_) => Vec::new(),
         Err(e) => {
-            progress.warn(format!("Moment picker failed ({e:#}); using caption density"));
+            progress.warn(format!(
+                "Moment picker failed ({e:#}); using caption density"
+            ));
             Vec::new()
         }
     };
@@ -190,10 +192,7 @@ pub fn build_project(
         sentences,
         draft: String::new(),
         title: title.chars().take(100).collect(),
-        description: format!(
-            "Clip from {} by {}: {}",
-            info.title, info.channel, info.url
-        ),
+        description: format!("Clip from {} by {}: {}", info.title, info.channel, info.url),
         hashtags: clip_hashtags(&info.channel),
     });
     if !hook.is_empty() {
@@ -207,7 +206,11 @@ pub fn build_project(
     }
     p.beats = vec![Beat {
         id: "b01".into(),
-        text: p.script.as_ref().map(|s| s.text.clone()).unwrap_or_default(),
+        text: p
+            .script
+            .as_ref()
+            .map(|s| s.text.clone())
+            .unwrap_or_default(),
         visual: VisualPlan {
             kind: VisualKind::Youtube,
             query: info.url.clone(),
@@ -378,8 +381,20 @@ pub async fn extract_voice(
     tools::run(
         ffmpeg,
         &[
-            "-nostdin", "-y", "-v", "error", "-i", &src, "-vn", "-ac", "2", "-ar", "48000", "-c:a",
-            "pcm_s16le", &dst,
+            "-nostdin",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            &src,
+            "-vn",
+            "-ac",
+            "2",
+            "-ar",
+            "48000",
+            "-c:a",
+            "pcm_s16le",
+            &dst,
         ],
         None,
         Duration::from_secs(120),
@@ -496,7 +511,11 @@ mod tests {
 
     #[test]
     fn window_cues_shift_and_clip() {
-        let cues = [cue(5.0, 9.0, "before"), cue(9.0, 12.0, "inside"), cue(19.0, 25.0, "edge")];
+        let cues = [
+            cue(5.0, 9.0, "before"),
+            cue(9.0, 12.0, "inside"),
+            cue(19.0, 25.0, "edge"),
+        ];
         let w = window_cues(&cues, 10.0, 20.0);
         assert_eq!(w.len(), 2);
         assert_eq!((w[0].start_s, w[0].end_s), (0.0, 2.0));
@@ -512,7 +531,10 @@ mod tests {
             channel: "Some Channel".into(),
             duration_s: 600.0,
         };
-        let cues = [cue(100.0, 104.0, "first line"), cue(104.0, 108.0, "second line")];
+        let cues = [
+            cue(100.0, 104.0, "first line"),
+            cue(104.0, 108.0, "second line"),
+        ];
         let p = build_project(
             &info,
             &cues,
@@ -531,7 +553,10 @@ mod tests {
         assert_eq!(p.topic, "Long talk");
         assert_eq!(p.target_seconds, 40);
         assert_eq!(p.beats.len(), 1);
-        assert_eq!(p.beats[0].visual.on_screen_text.as_deref(), Some("Wait for it"));
+        assert_eq!(
+            p.beats[0].visual.on_screen_text.as_deref(),
+            Some("Wait for it")
+        );
         assert_eq!(p.chosen_hook_text(), Some("Wait for it"));
         assert_eq!(
             pipeline::first_unfinished(&p),
@@ -541,6 +566,9 @@ mod tests {
         let clip = p.clip.unwrap();
         assert_eq!(clip.cues.len(), 2);
         assert_eq!(clip.cues[1].start_s, 4.0);
-        assert_eq!(p.script.unwrap().hashtags, ["#shorts", "#clips", "#somechannel"]);
+        assert_eq!(
+            p.script.unwrap().hashtags,
+            ["#shorts", "#clips", "#somechannel"]
+        );
     }
 }

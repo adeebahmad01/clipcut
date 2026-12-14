@@ -334,7 +334,10 @@ impl Publisher {
             let v: Value = serde_json::from_str(&body).unwrap_or_default();
             return Err(OAuthError {
                 code: v["error"].as_str().unwrap_or(status.as_str()).to_string(),
-                description: v["error_description"].as_str().unwrap_or_default().to_string(),
+                description: v["error_description"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
             }
             .into());
         }
@@ -374,7 +377,10 @@ impl Publisher {
                 self.write(&auth)?;
                 Ok(tokens.access_token)
             }
-            Err(e) if e.downcast_ref::<OAuthError>().is_some_and(|o| o.code == "invalid_grant") => {
+            Err(e)
+                if e.downcast_ref::<OAuthError>()
+                    .is_some_and(|o| o.code == "invalid_grant") =>
+            {
                 auth.refresh_token = None;
                 auth.access_token = None;
                 auth.expires_at = None;
@@ -408,7 +414,10 @@ impl Publisher {
         Ok(v["items"].get(0).map(|c| {
             (
                 c["id"].as_str().unwrap_or_default().to_string(),
-                c["snippet"]["title"].as_str().unwrap_or_default().to_string(),
+                c["snippet"]["title"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
             )
         }))
     }
@@ -445,8 +454,16 @@ pub fn parse_client(body: &ClientBody) -> Result<(String, String), String> {
             }
             let c = &v["installed"];
             (
-                c["client_id"].as_str().unwrap_or_default().trim().to_string(),
-                c["client_secret"].as_str().unwrap_or_default().trim().to_string(),
+                c["client_id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+                c["client_secret"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
             )
         }
         None => (
@@ -537,11 +554,15 @@ pub async fn serve_callback(state: &AppState, listener: TcpListener) -> anyhow::
         let (mut socket, _) = tokio::time::timeout_at(deadline, listener.accept())
             .await
             .map_err(|_| anyhow::anyhow!("Google sign-in timed out; click Connect again"))??;
-        let target =
-            match tokio::time::timeout(Duration::from_secs(10), request_target(&mut socket)).await {
-                Ok(Ok(target)) => target,
-                _ => continue,
-            };
+        let target = match tokio::time::timeout(
+            Duration::from_secs(10),
+            request_target(&mut socket),
+        )
+        .await
+        {
+            Ok(Ok(target)) => target,
+            _ => continue,
+        };
         let params = query_params(&target);
         if !params.contains_key("code") && !params.contains_key("error") {
             let _ = respond(&mut socket, "404 Not Found", "Not found", "").await;
@@ -560,7 +581,13 @@ pub async fn serve_callback(state: &AppState, listener: TcpListener) -> anyhow::
             }
             Err(e) => {
                 let detail = format!("{e:#}");
-                respond(&mut socket, "400 Bad Request", "YouTube sign-in failed", &detail).await
+                respond(
+                    &mut socket,
+                    "400 Bad Request",
+                    "YouTube sign-in failed",
+                    &detail,
+                )
+                .await
             }
         };
         let still_waiting = state.publish.pending.lock().unwrap().is_some();
@@ -589,7 +616,12 @@ async fn request_target(socket: &mut TcpStream) -> anyhow::Result<String> {
     Ok(parts.next().unwrap_or("/").to_string())
 }
 
-async fn respond(socket: &mut TcpStream, status: &str, title: &str, detail: &str) -> std::io::Result<()> {
+async fn respond(
+    socket: &mut TcpStream,
+    status: &str,
+    title: &str,
+    detail: &str,
+) -> std::io::Result<()> {
     let html = format!(
         "<!doctype html><meta charset=utf-8><title>ClipCut</title>\
          <body style=\"font:16px system-ui,sans-serif;max-width:40em;margin:4em auto;padding:0 1em\">\
@@ -664,7 +696,9 @@ async fn finish_connect(
         }
         anyhow::bail!("the Google sign-in failed: {error}");
     }
-    let code = params.get("code").context("Google's redirect had no code")?;
+    let code = params
+        .get("code")
+        .context("Google's redirect had no code")?;
     let client = p.read();
     let tokens = p
         .token_request(&[
@@ -713,7 +747,9 @@ async fn finish_connect(
 /// Turn a YouTube API error into advice.
 fn api_error(status: StatusCode, body: &str) -> anyhow::Error {
     let v: Value = serde_json::from_str(body).unwrap_or_default();
-    let reason = v["error"]["errors"][0]["reason"].as_str().unwrap_or_default();
+    let reason = v["error"]["errors"][0]["reason"]
+        .as_str()
+        .unwrap_or_default();
     let message = v["error"]["message"].as_str().unwrap_or_default();
     let text = match reason {
         "quotaExceeded" | "dailyLimitExceeded" => "YouTube's daily API quota is used up \
@@ -985,7 +1021,10 @@ pub async fn upload(
             continue;
         }
         if !status.is_success() {
-            return Err(api_error(status, &response.text().await.unwrap_or_default()));
+            return Err(api_error(
+                status,
+                &response.text().await.unwrap_or_default(),
+            ));
         }
         let location = response
             .headers()
@@ -997,7 +1036,10 @@ pub async fn upload(
     }
     let session = session.context("YouTube didn't accept the sign-in; reconnect it")?;
 
-    let video = send_file(p, &endpoints, &session, &mut file, total, &mut token, progress).await?;
+    let video = send_file(
+        p, &endpoints, &session, &mut file, total, &mut token, progress,
+    )
+    .await?;
     let video_id = video["id"]
         .as_str()
         .filter(|id| !id.is_empty())
@@ -1100,7 +1142,10 @@ async fn send_file(
             }
             Ok(r) if r.status().is_success() => {
                 progress.fraction(1.0, "Uploaded to YouTube");
-                return r.json().await.context("YouTube's upload reply wasn't understood");
+                return r
+                    .json()
+                    .await
+                    .context("YouTube's upload reply wasn't understood");
             }
             Ok(r) if r.status() == StatusCode::UNAUTHORIZED => {
                 failures += 1;
@@ -1111,7 +1156,9 @@ async fn send_file(
             Ok(r) if matches!(r.status(), StatusCode::NOT_FOUND | StatusCode::GONE) => {
                 anyhow::bail!("the YouTube upload session expired; publish again")
             }
-            Ok(r) if r.status().is_server_error() || r.status() == StatusCode::TOO_MANY_REQUESTS => {
+            Ok(r)
+                if r.status().is_server_error() || r.status() == StatusCode::TOO_MANY_REQUESTS =>
+            {
                 tracing::warn!("YouTube upload: {} at byte {offset}", r.status());
             }
             Ok(r) => {
@@ -1133,10 +1180,15 @@ async fn send_file(
         tokio::time::sleep(delay).await;
         // Ask how much arrived before resuming.
         match upload_status(p, session, token, total).await {
-            Ok(r) if r.status() == StatusCode::PERMANENT_REDIRECT => offset = next_offset(r.headers()),
+            Ok(r) if r.status() == StatusCode::PERMANENT_REDIRECT => {
+                offset = next_offset(r.headers())
+            }
             Ok(r) if r.status().is_success() => {
                 progress.fraction(1.0, "Uploaded to YouTube");
-                return r.json().await.context("YouTube's upload reply wasn't understood");
+                return r
+                    .json()
+                    .await
+                    .context("YouTube's upload reply wasn't understood");
             }
             Ok(r) if matches!(r.status(), StatusCode::NOT_FOUND | StatusCode::GONE) => {
                 anyhow::bail!("the YouTube upload session expired; publish again")
@@ -1187,7 +1239,10 @@ async fn set_thumbnail(
     if status == StatusCode::FORBIDDEN {
         anyhow::bail!("custom thumbnails need a verified channel (youtube.com/verify)");
     }
-    Err(api_error(status, &response.text().await.unwrap_or_default()))
+    Err(api_error(
+        status,
+        &response.text().await.unwrap_or_default(),
+    ))
 }
 
 #[cfg(test)]
@@ -1234,7 +1289,11 @@ mod tests {
         m.authorization = headers
             .get(header::AUTHORIZATION)
             .map(|v| v.to_str().unwrap().to_string());
-        m.total = headers["x-upload-content-length"].to_str().unwrap().parse().unwrap();
+        m.total = headers["x-upload-content-length"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
         m.metadata = serde_json::from_slice(&body).ok();
         let location = format!("{}/session", m.base);
         (StatusCode::OK, [(header::LOCATION, location)]).into_response()
@@ -1349,7 +1408,10 @@ mod tests {
         {
             let m = mock.lock().unwrap();
             assert_eq!(m.received, video, "every byte arrives once, in order");
-            assert!(m.failed_once && m.status_queries >= 1, "the 503 was resumed");
+            assert!(
+                m.failed_once && m.status_queries >= 1,
+                "the 503 was resumed"
+            );
             assert_eq!(m.thumbnails, 0, "Shorts keep YouTube's own thumbnail");
             assert_eq!(m.authorization.as_deref(), Some("Bearer tok"));
             let meta = m.metadata.as_ref().unwrap();
@@ -1363,12 +1425,22 @@ mod tests {
         let saved = state.store.get(&project.id).unwrap();
         assert_eq!(saved.published.len(), 1);
         assert_eq!(saved.published[0].video_id, "vid123");
-        assert!(state.publish.read().access_token.is_some(), "the refreshed token is kept");
+        assert!(
+            state.publish.read().access_token.is_some(),
+            "the refreshed token is kept"
+        );
         assert!(!state.publish.is_uploading(&project.id));
 
-        let missing = upload(&state, &project.id, Some(Format::Square), "public", None, &progress)
-            .await
-            .unwrap_err();
+        let missing = upload(
+            &state,
+            &project.id,
+            Some(Format::Square),
+            "public",
+            None,
+            &progress,
+        )
+        .await
+        .unwrap_err();
         assert!(format!("{missing:#}").contains("no square render"));
     }
 
@@ -1390,8 +1462,11 @@ mod tests {
         state.publish.set_client(client.0, client.1).await.unwrap();
 
         let (url, listener) = begin_connect(&state).await.unwrap();
-        let params: HashMap<String, String> =
-            url::Url::parse(&url).unwrap().query_pairs().into_owned().collect();
+        let params: HashMap<String, String> = url::Url::parse(&url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
         assert_eq!(params["code_challenge_method"], "S256");
         assert_eq!(params["access_type"], "offline");
         assert_eq!(params["client_id"], "cid.apps.googleusercontent.com");
@@ -1401,13 +1476,20 @@ mod tests {
 
         let stale = finish_from_url(&state, "http://127.0.0.1:9/?state=old&code=abc").await;
         assert!(format!("{:#}", stale.unwrap_err()).contains("stale"));
-        assert!(state.publish.status().connecting, "a stale redirect leaves the sign-in waiting");
+        assert!(
+            state.publish.status().connecting,
+            "a stale redirect leaves the sign-in waiting"
+        );
         assert!(finish_from_url(&state, "not a url").await.is_err());
 
         let server_state = state.clone();
         let server = tokio::spawn(async move { serve_callback(&server_state, listener).await });
         let http = reqwest::Client::new();
-        let favicon = http.get(format!("{redirect}/favicon.ico")).send().await.unwrap();
+        let favicon = http
+            .get(format!("{redirect}/favicon.ico"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(favicon.status(), StatusCode::NOT_FOUND);
         let page = http
             .get(format!("{redirect}/?state={}&code=good", params["state"]))
@@ -1442,7 +1524,10 @@ mod tests {
             client_secret: "secret".into(),
             client_json: None,
         };
-        assert_eq!(parse_client(&typed).unwrap(), ("id".into(), "secret".into()));
+        assert_eq!(
+            parse_client(&typed).unwrap(),
+            ("id".into(), "secret".into())
+        );
         assert!(parse_client(&ClientBody::default()).is_err());
     }
 

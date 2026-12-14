@@ -505,7 +505,9 @@ pub fn validate_plan(plan: &PublishPlan) -> Result<(), String> {
         .publish_at
         .is_some_and(|at| at > Utc::now() + chrono::Duration::days(MAX_SCHEDULE_DAYS))
     {
-        return Err(format!("publish_at must be within {MAX_SCHEDULE_DAYS} days"));
+        return Err(format!(
+            "publish_at must be within {MAX_SCHEDULE_DAYS} days"
+        ));
     }
     Ok(())
 }
@@ -680,7 +682,10 @@ where
                     (Utc::now() + chrono::Duration::minutes(mins as i64), mins)
                 }
             };
-            if let Err(e) = state.queue.pause_for_limit(resume_at, "Claude usage limit", wait_mins) {
+            if let Err(e) = state
+                .queue
+                .pause_for_limit(resume_at, "Claude usage limit", wait_mins)
+            {
                 tracing::error!("queue pause_for_limit: {e:#}");
             }
             continue;
@@ -741,26 +746,20 @@ async fn run_item(state: &AppState, item: &QueueItem) -> anyhow::Result<Option<S
             }
             .into());
         }
-        anyhow::bail!(
-            "{} failed: {err_msg}",
-            s.stage.label()
-        );
+        anyhow::bail!("{} failed: {err_msg}", s.stage.label());
     }
-    anyhow::ensure!(project.render.is_some(), "the pipeline stopped before rendering");
+    anyhow::ensure!(
+        project.render.is_some(),
+        "the pipeline stopped before rendering"
+    );
     let Some(plan) = &item.options.publish else {
         return Ok(None);
     };
     let progress = state.progress(&id);
-    let record = crate::publish::upload(
-        state,
-        &id,
-        None,
-        &plan.privacy,
-        plan.publish_at,
-        &progress,
-    )
-    .await
-    .context("rendered, but publishing failed")?;
+    let record =
+        crate::publish::upload(state, &id, None, &plan.privacy, plan.publish_at, &progress)
+            .await
+            .context("rendered, but publishing failed")?;
     Ok(Some(record.url))
 }
 
@@ -806,7 +805,11 @@ mod tests {
         let reloaded = Queue::load(state.paths.queue_file(), state.events.clone());
         let items = reloaded.snapshot().items;
         assert_eq!(items.len(), 2);
-        assert_eq!(items[0].status, ItemStatus::Waiting, "running → waiting on restart");
+        assert_eq!(
+            items[0].status,
+            ItemStatus::Waiting,
+            "running → waiting on restart"
+        );
         assert_eq!(items[1].topic, "second");
     }
 
@@ -833,7 +836,10 @@ mod tests {
             .update_item(&item.id, |i| i.status = ItemStatus::Cancelled)
             .unwrap();
         state.queue.finish(&item.id, Ok(None)).unwrap();
-        assert_eq!(state.queue.snapshot().items[0].status, ItemStatus::Cancelled);
+        assert_eq!(
+            state.queue.snapshot().items[0].status,
+            ItemStatus::Cancelled
+        );
         assert!(state.queue.retry(&item.id).unwrap());
         assert_eq!(state.queue.snapshot().items[0].status, ItemStatus::Waiting);
         state.queue.take_next().unwrap();

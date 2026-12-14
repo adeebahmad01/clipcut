@@ -13,7 +13,12 @@ pub struct RectF {
 }
 
 impl RectF {
-    pub const FULL: RectF = RectF { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
+    pub const FULL: RectF = RectF {
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    };
     pub fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
     }
@@ -149,17 +154,47 @@ impl SfxKind {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LayerContent {
     /// Absolute path. Played from `trim_start_s`, looped if shorter than the layer.
-    Video { path: String, trim_start_s: f32, #[serde(default)] looped: bool },
+    Video {
+        path: String,
+        trim_start_s: f32,
+        #[serde(default)]
+        looped: bool,
+    },
     /// Absolute path. `pan` animates the visible crop (source-normalized) over the layer's life.
-    Image { path: String, #[serde(default)] pan: Option<Pan> },
-    Text { text: String, style: TextStyle },
+    Image {
+        path: String,
+        #[serde(default)]
+        pan: Option<Pan>,
+    },
+    Text {
+        text: String,
+        style: TextStyle,
+    },
     /// Absolute path to an SVG (Iconify).
-    Icon { path: String, #[serde(default)] tint: Option<Rgba> },
-    Solid { color: Rgba },
-    Gradient { from: Rgba, to: Rgba, #[serde(default)] angle_deg: f32 },
+    Icon {
+        path: String,
+        #[serde(default)]
+        tint: Option<Rgba>,
+    },
+    Solid {
+        color: Rgba,
+    },
+    Gradient {
+        from: Rgba,
+        to: Rgba,
+        #[serde(default)]
+        angle_deg: f32,
+    },
     /// Same video as a blurred, darkened full-frame backdrop.
-    BlurredVideo { path: String, trim_start_s: f32, #[serde(default)] looped: bool },
-    BlurredImage { path: String },
+    BlurredVideo {
+        path: String,
+        trim_start_s: f32,
+        #[serde(default)]
+        looped: bool,
+    },
+    BlurredImage {
+        path: String,
+    },
     /// Meme card: media (image, or a video when `video`) with a modern
     /// caption band above it (black text on white) and/or classic
     /// impact-style `top_text`/`bottom_text` drawn over the media.
@@ -276,7 +311,10 @@ pub struct Anim {
 }
 
 impl Anim {
-    pub const NONE: Anim = Anim { kind: AnimKind::None, duration_s: 0.0 };
+    pub const NONE: Anim = Anim {
+        kind: AnimKind::None,
+        duration_s: 0.0,
+    };
     pub fn new(kind: AnimKind, duration_s: f32) -> Self {
         Self { kind, duration_s }
     }
@@ -288,16 +326,27 @@ pub enum Motion {
     #[default]
     None,
     /// Slow scale-up by `amount` (0.08 = 8%) over the layer's life.
-    PushIn { amount: f32 },
-    PullOut { amount: f32 },
+    PushIn {
+        amount: f32,
+    },
+    PullOut {
+        amount: f32,
+    },
     /// Horizontal drift as a fraction of the box width.
-    Pan { dx: f32, dy: f32 },
+    Pan {
+        dx: f32,
+        dy: f32,
+    },
     /// Gentle bob for icons/stickers.
     Float,
     /// Short punchy shake at the start (impact moments).
-    Shake { intensity: f32 },
+    Shake {
+        intensity: f32,
+    },
     /// Continuous slow rotation (degrees per second).
-    Rotate { deg_per_s: f32 },
+    Rotate {
+        deg_per_s: f32,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -349,8 +398,13 @@ pub enum CaptionPreset {
 }
 
 impl CaptionPreset {
-    pub const ALL: [CaptionPreset; 5] =
-        [CaptionPreset::Pop, CaptionPreset::Hormozi, CaptionPreset::Mrbeast, CaptionPreset::Minimal, CaptionPreset::Karaoke];
+    pub const ALL: [CaptionPreset; 5] = [
+        CaptionPreset::Pop,
+        CaptionPreset::Hormozi,
+        CaptionPreset::Mrbeast,
+        CaptionPreset::Minimal,
+        CaptionPreset::Karaoke,
+    ];
 
     pub fn slug(self) -> &'static str {
         match self {

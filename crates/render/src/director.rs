@@ -584,6 +584,7 @@ impl Director<'_> {
     }
 
     /// Video layer content for sub-cut `j` (jump ahead or punch-in).
+    #[allow(clippy::too_many_arguments)] // each value describes one axis of the piece
     fn video_piece(
         &mut self,
         m: &Media,
@@ -1255,8 +1256,14 @@ impl Director<'_> {
     /// the caption center line.
     fn clip(&mut self, b: &BeatCtx, hook: Option<String>, sentences: &[WordTiming]) -> f32 {
         let Some(m) = b.media.clone().filter(|m| m.video) else {
-            let pieces =
-                split_pieces(b.s, b.e, self.min_clip, self.max_clip, self.words, &mut self.rng);
+            let pieces = split_pieces(
+                b.s,
+                b.e,
+                self.min_clip,
+                self.max_clip,
+                self.words,
+                &mut self.rng,
+            );
             self.kinetic(b, &pieces, hook);
             return self.geo.caption_y();
         };
@@ -1308,10 +1315,7 @@ impl Director<'_> {
             let text = truncate_words(&text, 8);
             let (tr, end) = match band {
                 // A header above the band for the whole clip.
-                Some((top, _)) => (
-                    RectF::new(0.05, 0.03, 0.9, (top - 0.045).max(0.07)),
-                    b.e,
-                ),
+                Some((top, _)) => (RectF::new(0.05, 0.03, 0.9, (top - 0.045).max(0.07)), b.e),
                 None => (self.geo.text_rect(true), (b.s + 3.5).min(b.e)),
             };
             let key = key_word(&text);
@@ -1514,7 +1518,9 @@ pub fn direct(
             }
         })
         .collect();
-    let preset = project.caption_preset.unwrap_or(config.video.caption_preset);
+    let preset = project
+        .caption_preset
+        .unwrap_or(config.video.caption_preset);
     let (font, scale, max_words, uppercase) = preset.shape();
     let caption_style = CaptionStyle {
         enabled: config.video.captions,
@@ -1599,7 +1605,10 @@ mod tests {
     #[test]
     fn clip_band_crops_wide_sources_toward_square_in_vertical_frames() {
         let (top, h) = clip_band(&geo(1080.0, 1920.0), 16.0 / 9.0).unwrap();
-        assert!((h - 0.5625).abs() < 1e-4 && top > 0.15 && top + h < 0.8, "{top} {h}");
+        assert!(
+            (h - 0.5625).abs() < 1e-4 && top > 0.15 && top + h < 0.8,
+            "{top} {h}"
+        );
         // Portrait sources and matching frames fill the screen.
         assert!(clip_band(&geo(1080.0, 1920.0), 9.0 / 16.0).is_none());
         assert!(clip_band(&geo(1920.0, 1080.0), 16.0 / 9.0).is_none());
@@ -1625,7 +1634,10 @@ mod tests {
                 assert_eq!(cuts[i - 1].1, s);
             }
         }
-        assert!(cuts.iter().all(|c| c.0 <= 42.5), "no cut in the last 2.5 s: {cuts:?}");
+        assert!(
+            cuts.iter().all(|c| c.0 <= 42.5),
+            "no cut in the last 2.5 s: {cuts:?}"
+        );
         let even = clip_cuts(0.0, 30.0, &[], &[]);
         assert_eq!(even.len(), 5);
     }

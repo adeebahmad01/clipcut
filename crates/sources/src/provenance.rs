@@ -8,21 +8,56 @@ use serde_json::{Value, json};
 /// Only unrestricted/public-domain or attribution/share-alike CC works.
 pub(crate) fn permissive_license(name: &str, link: &str) -> bool {
     let name = name.trim().to_lowercase().replace(['_', ' '], "-");
-    if ["-nc", "-nd", "noncommercial", "non-commercial", "no-derivatives", "no-derivs"]
-        .iter().any(|s| name.contains(s)) {
+    if [
+        "-nc",
+        "-nd",
+        "noncommercial",
+        "non-commercial",
+        "no-derivatives",
+        "no-derivs",
+    ]
+    .iter()
+    .any(|s| name.contains(s))
+    {
         return false;
     }
-    let Some((family, version)) = ["public-domain-mark", "public-domain", "cc-by-sa", "by-sa", "cc-by", "cc0", "pdm", "by"]
-        .iter().find_map(|p| {
-            if name == *p { return Some((*p, None)); }
-            let version = name.strip_prefix(&format!("{p}-"))?;
-            let numbers: Vec<_> = version.split('.').collect();
-            (numbers.len() == 2 && numbers.iter().all(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())))
-                .then_some((*p, Some(version)))
-        }) else { return false; };
-    if link.is_empty() { return true; }
-    let Ok(u) = url::Url::parse(link) else { return false; };
-    if !crate::util::http_url(link) || !matches!(u.host_str(), Some("creativecommons.org" | "www.creativecommons.org")) {
+    let Some((family, version)) = [
+        "public-domain-mark",
+        "public-domain",
+        "cc-by-sa",
+        "by-sa",
+        "cc-by",
+        "cc0",
+        "pdm",
+        "by",
+    ]
+    .iter()
+    .find_map(|p| {
+        if name == *p {
+            return Some((*p, None));
+        }
+        let version = name.strip_prefix(&format!("{p}-"))?;
+        let numbers: Vec<_> = version.split('.').collect();
+        (numbers.len() == 2
+            && numbers
+                .iter()
+                .all(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())))
+        .then_some((*p, Some(version)))
+    }) else {
+        return false;
+    };
+    if link.is_empty() {
+        return true;
+    }
+    let Ok(u) = url::Url::parse(link) else {
+        return false;
+    };
+    if !crate::util::http_url(link)
+        || !matches!(
+            u.host_str(),
+            Some("creativecommons.org" | "www.creativecommons.org")
+        )
+    {
         return false;
     }
     let p = u.path().trim_matches('/');
@@ -37,7 +72,8 @@ pub(crate) fn permissive_license(name: &str, link: &str) -> bool {
     };
     p.strip_prefix(prefix).is_some_and(|rest| {
         let v = rest.split('/').next().unwrap_or_default();
-        !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.')
+        !v.is_empty()
+            && v.chars().all(|c| c.is_ascii_digit() || c == '.')
             && version.is_none_or(|declared| declared == v)
     })
 }
@@ -61,7 +97,11 @@ pub(crate) fn sidecar(asset: &Path) -> PathBuf {
 }
 
 pub(crate) fn record(
-    c: &Candidate, asset: &Asset, path: &Path, actual_media_url: Option<&str>, acquisition: Value,
+    c: &Candidate,
+    asset: &Asset,
+    path: &Path,
+    actual_media_url: Option<&str>,
+    acquisition: Value,
 ) -> anyhow::Result<()> {
     let data = json!({
         "schema_version": 1, "provider": c.provider, "title": c.title,
@@ -77,16 +117,38 @@ mod tests {
     use super::*;
     #[test]
     fn never_clears_restrictive_or_unknown_licenses() {
-        for n in ["", "CC BY-NC 4.0", "CC BY-ND 2.0", "by-nc-sa", "All rights reserved", "CC BY-SA-nonsense"] {
+        for n in [
+            "",
+            "CC BY-NC 4.0",
+            "CC BY-ND 2.0",
+            "by-nc-sa",
+            "All rights reserved",
+            "CC BY-SA-nonsense",
+        ] {
             assert!(!permissive_license(n, ""), "{n}");
         }
         for n in ["CC BY 4.0", "CC BY-SA 3.0", "cc0", "pdm", "Public domain"] {
             assert!(permissive_license(n, ""), "{n}");
         }
-        assert!(!permissive_license("CC BY 4.0", "https://creativecommons.org/licenses/by-nc/4.0/"));
-        assert!(!permissive_license("CC BY 4.0", "https://evilcreativecommons.org/licenses/by/4.0/"));
-        assert!(permissive_license("CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"));
-        assert!(permissive_license("Public domain mark 1.0", "https://creativecommons.org/publicdomain/mark/1.0/"));
-        assert!(!permissive_license("CC BY 4.0", "https://creativecommons.org/licenses/by/2.0/"));
+        assert!(!permissive_license(
+            "CC BY 4.0",
+            "https://creativecommons.org/licenses/by-nc/4.0/"
+        ));
+        assert!(!permissive_license(
+            "CC BY 4.0",
+            "https://evilcreativecommons.org/licenses/by/4.0/"
+        ));
+        assert!(permissive_license(
+            "CC0 1.0",
+            "https://creativecommons.org/publicdomain/zero/1.0/"
+        ));
+        assert!(permissive_license(
+            "Public domain mark 1.0",
+            "https://creativecommons.org/publicdomain/mark/1.0/"
+        ));
+        assert!(!permissive_license(
+            "CC BY 4.0",
+            "https://creativecommons.org/licenses/by/2.0/"
+        ));
     }
 }

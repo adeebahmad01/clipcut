@@ -32,23 +32,54 @@ impl Sources {
     async fn probe(&self, file: &Path, max_s: f32) -> anyhow::Result<Probe> {
         let ffprobe = Tools::require(&self.tools.ffprobe, "ffprobe")?;
         let path = file.to_string_lossy();
-        let out = run(ffprobe, &["-v", "error", "-show_entries",
-            "stream=codec_type,width,height,avg_frame_rate:format=duration", "-of", "json", &path],
-            None, Duration::from_secs(15)).await?;
+        let out = run(
+            ffprobe,
+            &[
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,width,height,avg_frame_rate:format=duration",
+                "-of",
+                "json",
+                &path,
+            ],
+            None,
+            Duration::from_secs(15),
+        )
+        .await?;
         let v: serde_json::Value = serde_json::from_str(&out.stdout)?;
-        let mut probe = Probe::default();
-        probe.duration_s = v["format"]["duration"].as_str().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        let duration_s = v["format"]["duration"]
+            .as_str()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0);
+        let mut probe = Probe {
+            duration_s,
+            ..Probe::default()
+        };
         for s in v["streams"].as_array().into_iter().flatten() {
             if s["codec_type"].as_str() == Some("video") && !probe.has_video {
                 probe.has_video = true;
-                probe.width = s["width"].as_u64().and_then(|n| n.try_into().ok()).unwrap_or(0);
-                probe.height = s["height"].as_u64().and_then(|n| n.try_into().ok()).unwrap_or(0);
+                probe.width = s["width"]
+                    .as_u64()
+                    .and_then(|n| n.try_into().ok())
+                    .unwrap_or(0);
+                probe.height = s["height"]
+                    .as_u64()
+                    .and_then(|n| n.try_into().ok())
+                    .unwrap_or(0);
                 if let Some((a, b)) = s["avg_frame_rate"].as_str().and_then(|r| r.split_once('/')) {
-                    let (a, b) = (a.parse::<f32>().unwrap_or(0.0), b.parse::<f32>().unwrap_or(0.0));
-                    if b > 0.0 { probe.fps = a / b; }
+                    let (a, b) = (
+                        a.parse::<f32>().unwrap_or(0.0),
+                        b.parse::<f32>().unwrap_or(0.0),
+                    );
+                    if b > 0.0 {
+                        probe.fps = a / b;
+                    }
                 }
             }
-            if s["codec_type"].as_str() == Some("audio") { probe.has_audio = true; }
+            if s["codec_type"].as_str() == Some("audio") {
+                probe.has_audio = true;
+            }
         }
         validate_video_probe(&probe, max_s)?;
         Ok(probe)
@@ -59,8 +90,20 @@ impl Sources {
         let path = file.to_string_lossy();
         let out = run(
             ffprobe,
-            &["-v", "error", "-select_streams", "v:0", "-read_intervals", "%+2", "-count_frames",
-                "-show_entries", "stream=codec_name,pix_fmt,width,height,nb_read_frames", "-of", "json", &path],
+            &[
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-read_intervals",
+                "%+2",
+                "-count_frames",
+                "-show_entries",
+                "stream=codec_name,pix_fmt,width,height,nb_read_frames",
+                "-of",
+                "json",
+                &path,
+            ],
             None,
             Duration::from_secs(15),
         )
@@ -73,7 +116,10 @@ impl Sources {
             pix_fmt: s["pix_fmt"].as_str().unwrap_or_default().to_string(),
             width: s["width"].as_u64().unwrap_or(0) as u32,
             height: s["height"].as_u64().unwrap_or(0) as u32,
-            frames: s["nb_read_frames"].as_str().and_then(|n| n.parse().ok()).unwrap_or(0),
+            frames: s["nb_read_frames"]
+                .as_str()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0),
         })
     }
 
@@ -82,14 +128,40 @@ impl Sources {
     }
 
     /// `validate_video` with an explicit duration cap (seconds).
-    pub(crate) async fn validate_video_within(&self, file: &Path, max_s: f32) -> anyhow::Result<Probe> {
+    pub(crate) async fn validate_video_within(
+        &self,
+        file: &Path,
+        max_s: f32,
+    ) -> anyhow::Result<Probe> {
         let p = self.probe(file, max_s).await?;
         let s = self.video_stream(file).await?;
-        anyhow::ensure!(s.frames >= 2, "media is a still image / single-frame video, not animation");
+        anyhow::ensure!(
+            s.frames >= 2,
+            "media is a still image / single-frame video, not animation"
+        );
         let ffmpeg = Tools::require(&self.tools.ffmpeg, "ffmpeg")?;
-        run(ffmpeg, &["-nostdin", "-v", "error", "-xerror", "-i", &file.to_string_lossy(),
-            "-map", "0:v:0", "-frames:v", "2", "-an", "-f", "null", "-"],
-            None, Duration::from_secs(20)).await?;
+        run(
+            ffmpeg,
+            &[
+                "-nostdin",
+                "-v",
+                "error",
+                "-xerror",
+                "-i",
+                &file.to_string_lossy(),
+                "-map",
+                "0:v:0",
+                "-frames:v",
+                "2",
+                "-an",
+                "-f",
+                "null",
+                "-",
+            ],
+            None,
+            Duration::from_secs(20),
+        )
+        .await?;
         Ok(p)
     }
 
@@ -105,7 +177,9 @@ impl Sources {
         let target = with_ext(dest_dir, stem, "mp4");
         let p = self.validate_video(input).await?;
         let stream = self.video_stream(input).await?;
-        let is_mp4 = input.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"));
+        let is_mp4 = input
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("mp4"));
         let compliant = stream.codec == "h264"
             && stream.pix_fmt == "yuv420p"
             && stream.width % 2 == 0
@@ -121,7 +195,9 @@ impl Sources {
         let tmp = with_ext(dest_dir, stem, "tmp.mp4");
         let input_s = input.to_string_lossy().to_string();
         let tmp_s = tmp.to_string_lossy().to_string();
-        let mut args: Vec<&str> = vec!["-nostdin", "-y", "-v", "error", "-xerror", "-i", &input_s, "-map", "0:v:0"];
+        let mut args: Vec<&str> = vec![
+            "-nostdin", "-y", "-v", "error", "-xerror", "-i", &input_s, "-map", "0:v:0",
+        ];
         if keep_audio {
             args.extend(["-map", "0:a:0?", "-c:a", "aac", "-b:a", "160k"]);
         } else {
@@ -162,7 +238,15 @@ impl Sources {
         tokio::fs::create_dir_all(dest_dir).await?;
         clear_stem(dest_dir, stem);
         let raw = with_ext(dest_dir, stem, "download");
-        download_to(&self.http, url, &raw, MAX_IMAGE_BYTES, Duration::from_secs(90), referer).await?;
+        download_to(
+            &self.http,
+            url,
+            &raw,
+            MAX_IMAGE_BYTES,
+            Duration::from_secs(90),
+            referer,
+        )
+        .await?;
         let bytes = tokio::fs::read(&raw).await?;
         let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).to_lowercase();
         if head.contains("<svg") {
@@ -172,7 +256,10 @@ impl Sources {
             tokio::fs::rename(&raw, &out).await?;
             return Ok((out, w, h, AssetKind::Svg));
         }
-        anyhow::ensure!(!head.trim_start().starts_with("<!doctype") && !head.contains("<html"), "{url} returned an HTML page, not an image");
+        anyhow::ensure!(
+            !head.trim_start().starts_with("<!doctype") && !head.contains("<html"),
+            "{url} returned an HTML page, not an image"
+        );
         let result = tokio::task::spawn_blocking({
             let raw = raw.clone();
             let dest_dir = dest_dir.to_path_buf();
@@ -188,11 +275,19 @@ impl Sources {
                 Ok((path, w, h, AssetKind::Image))
             }
             // Do not reinterpret arbitrary audio/video/HTML as a first-frame image.
-            Err(e) => { let _ = std::fs::remove_file(&raw); Err(e) }
+            Err(e) => {
+                let _ = std::fs::remove_file(&raw);
+                Err(e)
+            }
         }
     }
 
-    pub(crate) async fn fetch_image(&self, c: &Candidate, dest_dir: &Path, stem: &str) -> anyhow::Result<Asset> {
+    pub(crate) async fn fetch_image(
+        &self,
+        c: &Candidate,
+        dest_dir: &Path,
+        stem: &str,
+    ) -> anyhow::Result<Asset> {
         let url = c.media_url.as_deref().unwrap_or(&c.page_url);
         let cache = crate::cache::AssetCache::new(&self.paths.cache(), self.config.cache.max_gb);
         let key = crate::cache::asset_key(&c.provider, url, None);
@@ -216,15 +311,24 @@ impl Sources {
                 trim_start_s: 0.0,
                 focus: None,
             };
-            crate::provenance::record(c, &asset, &path, Some(url), json!({
-                "mode": if kind == AssetKind::Svg { "static_svg" } else { "decoded_image" },
-                "cached": true,
-            }))?;
+            crate::provenance::record(
+                c,
+                &asset,
+                &path,
+                Some(url),
+                json!({
+                    "mode": if kind == AssetKind::Svg { "static_svg" } else { "decoded_image" },
+                    "cached": true,
+                }),
+            )?;
             return Ok(asset);
         }
 
         let referer = (c.page_url != url).then_some(c.page_url.as_str());
-        let ((path, w, h, kind), actual_url) = match self.fetch_image_file(url, dest_dir, stem, referer).await {
+        let ((path, w, h, kind), actual_url) = match self
+            .fetch_image_file(url, dest_dir, stem, referer)
+            .await
+        {
             Ok(r) => (r, url),
             // Hotlink-protected originals: fall back to the search thumbnail.
             Err(e) => match c.thumbnail_url.as_deref().filter(|t| *t != url) {
@@ -246,14 +350,25 @@ impl Sources {
                             trim_start_s: 0.0,
                             focus: None,
                         };
-                        crate::provenance::record(c, &asset, &p, Some(thumb), json!({
-                            "mode": if kind == AssetKind::Svg { "static_svg" } else { "decoded_image" },
-                            "thumbnail_fallback": true,
-                            "cached": true,
-                        }))?;
+                        crate::provenance::record(
+                            c,
+                            &asset,
+                            &p,
+                            Some(thumb),
+                            json!({
+                                "mode": if kind == AssetKind::Svg { "static_svg" } else { "decoded_image" },
+                                "thumbnail_fallback": true,
+                                "cached": true,
+                            }),
+                        )?;
                         return Ok(asset);
                     }
-                    (self.fetch_image_file(thumb, dest_dir, stem, referer).await.map_err(|_| e)?, thumb)
+                    (
+                        self.fetch_image_file(thumb, dest_dir, stem, referer)
+                            .await
+                            .map_err(|_| e)?,
+                        thumb,
+                    )
                 }
                 None => return Err(e),
             },
@@ -270,16 +385,40 @@ impl Sources {
             trim_start_s: 0.0,
             focus: None,
         };
-        crate::provenance::record(c, &asset, &path, Some(actual_url), json!({
-            "mode": if kind == AssetKind::Svg { "static_svg" } else { "decoded_image" },
-            "thumbnail_fallback": actual_url != url,
-        }))?;
-        let _ = cache.put(&crate::cache::asset_key(&c.provider, actual_url, None), &path, &c.provider, actual_url, Some(w), Some(h), None, Some(kind));
+        crate::provenance::record(
+            c,
+            &asset,
+            &path,
+            Some(actual_url),
+            json!({
+                "mode": if kind == AssetKind::Svg { "static_svg" } else { "decoded_image" },
+                "thumbnail_fallback": actual_url != url,
+            }),
+        )?;
+        let _ = cache.put(
+            &crate::cache::asset_key(&c.provider, actual_url, None),
+            &path,
+            &c.provider,
+            actual_url,
+            Some(w),
+            Some(h),
+            None,
+            Some(kind),
+        );
         Ok(asset)
     }
 
-    pub(crate) async fn fetch_video_file(&self, c: &Candidate, dest_dir: &Path, stem: &str, max: u64) -> anyhow::Result<Asset> {
-        let url = c.media_url.as_deref().ok_or_else(|| anyhow::anyhow!("{} candidate has no media URL", c.provider))?;
+    pub(crate) async fn fetch_video_file(
+        &self,
+        c: &Candidate,
+        dest_dir: &Path,
+        stem: &str,
+        max: u64,
+    ) -> anyhow::Result<Asset> {
+        let url = c
+            .media_url
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("{} candidate has no media URL", c.provider))?;
         let cache = crate::cache::AssetCache::new(&self.paths.cache(), self.config.cache.max_gb);
         let key = crate::cache::asset_key(&c.provider, url, None);
 
@@ -288,7 +427,14 @@ impl Sources {
 
         if let Some((path, sidecar)) = cache.get(&key, dest_dir, stem) {
             let probe = match (sidecar.width, sidecar.height, sidecar.duration_s) {
-                (Some(w), Some(h), Some(d)) => crate::media::Probe { width: w, height: h, duration_s: d, fps: 30.0, has_video: true, has_audio: false },
+                (Some(w), Some(h), Some(d)) => crate::media::Probe {
+                    width: w,
+                    height: h,
+                    duration_s: d,
+                    fps: 30.0,
+                    has_video: true,
+                    has_audio: false,
+                },
                 _ => self.validate_video(&path).await?,
             };
             let asset = Asset {
@@ -303,9 +449,15 @@ impl Sources {
                 trim_start_s: 0.0,
                 focus: None,
             };
-            crate::provenance::record(c, &asset, &path, Some(url), json!({
-                "mode": "bounded_video_download", "normalized": "h264/yuv420p/mp4", "cached": true,
-            }))?;
+            crate::provenance::record(
+                c,
+                &asset,
+                &path,
+                Some(url),
+                json!({
+                    "mode": "bounded_video_download", "normalized": "h264/yuv420p/mp4", "cached": true,
+                }),
+            )?;
             return Ok(asset);
         }
 
@@ -313,13 +465,20 @@ impl Sources {
             .split(['?', '#'])
             .next()
             .and_then(|u| u.rsplit('.').next())
-            .filter(|e| matches!(e.to_ascii_lowercase().as_str(), "mp4" | "gif" | "webm" | "mov" | "ogv" | "m4v"))
+            .filter(|e| {
+                matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "mp4" | "gif" | "webm" | "mov" | "ogv" | "m4v"
+                )
+            })
             .unwrap_or("bin")
             .to_ascii_lowercase();
         let raw = with_ext(dest_dir, stem, &format!("src.{ext}"));
         download_to(&self.http, url, &raw, max, Duration::from_secs(45), None).await?;
         let keep_audio = c.kind == clipcut_core::VisualKind::Stock;
-        let path = self.ensure_h264_mp4(&raw, dest_dir, stem, keep_audio).await?;
+        let path = self
+            .ensure_h264_mp4(&raw, dest_dir, stem, keep_audio)
+            .await?;
         let probe = self.validate_video(&path).await?;
         let asset = Asset {
             kind: AssetKind::Video,
@@ -333,25 +492,57 @@ impl Sources {
             trim_start_s: 0.0,
             focus: None,
         };
-        crate::provenance::record(c, &asset, &path, Some(url), json!({
-            "mode": "bounded_video_download", "normalized": "h264/yuv420p/mp4",
-        }))?;
-        let _ = cache.put(&key, &path, &c.provider, url, Some(probe.width), Some(probe.height), Some(probe.duration_s), Some(AssetKind::Video));
+        crate::provenance::record(
+            c,
+            &asset,
+            &path,
+            Some(url),
+            json!({
+                "mode": "bounded_video_download", "normalized": "h264/yuv420p/mp4",
+            }),
+        )?;
+        let _ = cache.put(
+            &key,
+            &path,
+            &c.provider,
+            url,
+            Some(probe.width),
+            Some(probe.height),
+            Some(probe.duration_s),
+            Some(AssetKind::Video),
+        );
         Ok(asset)
     }
 
-    pub(crate) async fn fetch_gif(&self, c: &Candidate, dest_dir: &Path, stem: &str) -> anyhow::Result<Asset> {
-        self.fetch_video_file(c, dest_dir, stem, MAX_GIF_BYTES).await
+    pub(crate) async fn fetch_gif(
+        &self,
+        c: &Candidate,
+        dest_dir: &Path,
+        stem: &str,
+    ) -> anyhow::Result<Asset> {
+        self.fetch_video_file(c, dest_dir, stem, MAX_GIF_BYTES)
+            .await
     }
 
-    pub(crate) async fn fetch_stock(&self, c: &Candidate, dest_dir: &Path, stem: &str) -> anyhow::Result<Asset> {
-        self.fetch_video_file(c, dest_dir, stem, MAX_STOCK_BYTES).await
+    pub(crate) async fn fetch_stock(
+        &self,
+        c: &Candidate,
+        dest_dir: &Path,
+        stem: &str,
+    ) -> anyhow::Result<Asset> {
+        self.fetch_video_file(c, dest_dir, stem, MAX_STOCK_BYTES)
+            .await
     }
 }
 
 /// Decode to verify; keep PNG/JPEG bytes, re-encode other formats (and
 /// oversized photos). Returns the final path and its dimensions.
-fn normalize_image(raw: &Path, bytes: &[u8], dest_dir: &Path, stem: &str) -> anyhow::Result<(PathBuf, u32, u32)> {
+fn normalize_image(
+    raw: &Path,
+    bytes: &[u8],
+    dest_dir: &Path,
+    stem: &str,
+) -> anyhow::Result<(PathBuf, u32, u32)> {
     use image::ImageFormat;
     let format = image::guess_format(bytes)?;
     let img = decode_image(bytes)?;
@@ -360,13 +551,25 @@ fn normalize_image(raw: &Path, bytes: &[u8], dest_dir: &Path, stem: &str) -> any
     let too_big = w.max(h) > MAX_IMAGE_SIDE;
     match format {
         ImageFormat::Jpeg | ImageFormat::Png if !too_big => {
-            let ext = if format == ImageFormat::Png { "png" } else { "jpg" };
+            let ext = if format == ImageFormat::Png {
+                "png"
+            } else {
+                "jpg"
+            };
             let out = with_ext(dest_dir, stem, ext);
             std::fs::rename(raw, &out)?;
             Ok((out, w, h))
         }
         _ => {
-            let img = if too_big { img.resize(MAX_IMAGE_SIDE, MAX_IMAGE_SIDE, image::imageops::FilterType::Triangle) } else { img };
+            let img = if too_big {
+                img.resize(
+                    MAX_IMAGE_SIDE,
+                    MAX_IMAGE_SIDE,
+                    image::imageops::FilterType::Triangle,
+                )
+            } else {
+                img
+            };
             let (w, h) = (img.width(), img.height());
             if img.color().has_alpha() {
                 let out = with_ext(dest_dir, stem, "png");
@@ -375,7 +578,10 @@ fn normalize_image(raw: &Path, bytes: &[u8], dest_dir: &Path, stem: &str) -> any
             } else {
                 let out = with_ext(dest_dir, stem, "jpg");
                 let file = std::fs::File::create(&out)?;
-                let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), 92);
+                let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(
+                    std::io::BufWriter::new(file),
+                    92,
+                );
                 enc.encode_image(&img.to_rgb8())?;
                 Ok((out, w, h))
             }
@@ -426,9 +632,14 @@ pub(crate) fn credit_for(c: &Candidate) -> String {
     if license["status"].as_str() == Some("unknown_requires_review") {
         format!("{source} — license unknown; rights review required (not cleared)")
     } else {
-        format!("{source} — source-declared license: {}{}; verify conditions and third-party rights (not cleared)",
+        format!(
+            "{source} — source-declared license: {}{}; verify conditions and third-party rights (not cleared)",
             license["name"].as_str().unwrap_or_default(),
-            license["url"].as_str().map(|u| format!(" <{u}>")).unwrap_or_default())
+            license["url"]
+                .as_str()
+                .map(|u| format!(" <{u}>"))
+                .unwrap_or_default()
+        )
     }
 }
 
@@ -439,19 +650,37 @@ pub(crate) fn decode_image(bytes: &[u8]) -> anyhow::Result<image::DynamicImage> 
     limits.max_image_height = Some(16_384);
     limits.max_alloc = Some(192 * 1024 * 1024);
     reader.limits(limits);
-    let (w, h) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?.into_dimensions()?;
-    anyhow::ensure!(w >= 16 && h >= 16 && u64::from(w) * u64::from(h) <= MAX_IMAGE_PIXELS,
-        "image dimensions {w}x{h} are outside decode limits");
+    let (w, h) = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()?
+        .into_dimensions()?;
+    anyhow::ensure!(
+        w >= 16 && h >= 16 && u64::from(w) * u64::from(h) <= MAX_IMAGE_PIXELS,
+        "image dimensions {w}x{h} are outside decode limits"
+    );
     Ok(reader.decode()?)
 }
 
 fn validate_video_probe(p: &Probe, max_s: f32) -> anyhow::Result<()> {
-    anyhow::ensure!(p.has_video && p.width >= 16 && p.height >= 16
-        && p.width.max(p.height) <= 4096 && u64::from(p.width) * u64::from(p.height) <= 8_847_360,
-        "missing video / unsafe dimensions {}x{}", p.width, p.height);
-    anyhow::ensure!(p.duration_s.is_finite() && p.duration_s > 0.0 && p.duration_s <= max_s,
-        "video duration must be finite and within 0-{max_s}s, got {}", p.duration_s);
-    anyhow::ensure!(p.fps.is_finite() && p.fps > 0.0 && p.fps <= 120.0, "unsupported video frame rate {}", p.fps);
+    anyhow::ensure!(
+        p.has_video
+            && p.width >= 16
+            && p.height >= 16
+            && p.width.max(p.height) <= 4096
+            && u64::from(p.width) * u64::from(p.height) <= 8_847_360,
+        "missing video / unsafe dimensions {}x{}",
+        p.width,
+        p.height
+    );
+    anyhow::ensure!(
+        p.duration_s.is_finite() && p.duration_s > 0.0 && p.duration_s <= max_s,
+        "video duration must be finite and within 0-{max_s}s, got {}",
+        p.duration_s
+    );
+    anyhow::ensure!(
+        p.fps.is_finite() && p.fps > 0.0 && p.fps <= 120.0,
+        "unsupported video frame rate {}",
+        p.fps
+    );
     Ok(())
 }
 
@@ -462,7 +691,14 @@ mod tests {
     fn rejects_forged_images_and_unsafe_video_metadata() {
         assert!(decode_image(b"<html>fake PNG</html>").is_err());
         assert!(decode_image(b"").is_err());
-        let mut p = Probe { has_video: true, width: 640, height: 360, duration_s: 2.0, fps: 25.0, ..Default::default() };
+        let mut p = Probe {
+            has_video: true,
+            width: 640,
+            height: 360,
+            duration_s: 2.0,
+            fps: 25.0,
+            ..Default::default()
+        };
         assert!(validate_video_probe(&p, MAX_VIDEO_SECONDS).is_ok());
         p.duration_s = 180.0;
         assert!(validate_video_probe(&p, MAX_SEGMENT_SECONDS).is_ok());
@@ -476,7 +712,10 @@ mod tests {
 
     #[tokio::test]
     async fn fetch_image_uses_cached_file_without_network() {
-        let dir = std::env::temp_dir().join(format!("clipcut-fetch-cache-test-{}", uuid::Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "clipcut-fetch-cache-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         let cache_dir = dir.join("cache");
         let dest_dir = dir.join("dest");
         std::fs::create_dir_all(&dest_dir).unwrap();
@@ -487,7 +726,18 @@ mod tests {
 
         let fake_file = dir.join("temp.png");
         std::fs::write(&fake_file, b"sample image bytes").unwrap();
-        cache.put(&key, &fake_file, "test_provider", url, Some(300), Some(200), None, Some(AssetKind::Image)).unwrap();
+        cache
+            .put(
+                &key,
+                &fake_file,
+                "test_provider",
+                url,
+                Some(300),
+                Some(200),
+                None,
+                Some(AssetKind::Image),
+            )
+            .unwrap();
 
         let config = clipcut_core::Config::default();
         let paths = clipcut_core::Paths { home: dir.clone() };
@@ -509,12 +759,18 @@ mod tests {
             extra: serde_json::json!({}),
         };
 
-        let asset = sources.fetch_image(&candidate, &dest_dir, "b01").await.unwrap();
+        let asset = sources
+            .fetch_image(&candidate, &dest_dir, "b01")
+            .await
+            .unwrap();
         assert_eq!(asset.width, 300);
         assert_eq!(asset.height, 200);
         assert_eq!(asset.provider, "test_provider");
         assert!(dest_dir.join("b01.png").exists());
-        assert_eq!(std::fs::read(dest_dir.join("b01.png")).unwrap(), b"sample image bytes");
+        assert_eq!(
+            std::fs::read(dest_dir.join("b01.png")).unwrap(),
+            b"sample image bytes"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

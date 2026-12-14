@@ -267,7 +267,9 @@ pub fn parse_npy_f32(bytes: &[u8]) -> anyhow::Result<(Vec<usize>, Vec<f32>)> {
         .ok_or_else(|| anyhow::anyhow!(".npy data size overflows"))?;
     anyhow::ensure!(data.len() == byte_count, "incorrect .npy data length");
     let values: Vec<f32> = data
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect();
     anyhow::ensure!(
@@ -332,7 +334,7 @@ mod tests {
     fn npy_roundtrip() {
         let header = "{'descr': '<f4', 'fortran_order': False, 'shape': (2, 1, 256), }";
         let mut padded = header.to_string();
-        while (10 + padded.len() + 1) % 64 != 0 {
+        while !(10 + padded.len() + 1).is_multiple_of(64) {
             padded.push(' ');
         }
         padded.push('\n');

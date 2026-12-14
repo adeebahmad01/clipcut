@@ -15,7 +15,9 @@ const MIN_SECONDS: f32 = 0.5;
 pub fn cues_from_words(words: &[WordTiming]) -> Vec<CaptionCue> {
     let words: Vec<&WordTiming> = words
         .iter()
-        .filter(|w| w.start_s.is_finite() && w.end_s.is_finite() && w.end_s >= w.start_s && w.start_s >= 0.0)
+        .filter(|w| {
+            w.start_s.is_finite() && w.end_s.is_finite() && w.end_s >= w.start_s && w.start_s >= 0.0
+        })
         .filter(|w| !clean(&w.text).is_empty())
         .collect();
     let mut cues: Vec<CaptionCue> = Vec::new();
@@ -35,7 +37,11 @@ pub fn cues_from_words(words: &[WordTiming]) -> Vec<CaptionCue> {
             }
         }
         if current.is_none() {
-            current = Some(CaptionCue { start_s: w.start_s, end_s: w.end_s, text });
+            current = Some(CaptionCue {
+                start_s: w.start_s,
+                end_s: w.end_s,
+                text,
+            });
         }
         let ends_sentence = w.text.trim_end().ends_with(['.', '!', '?']);
         let last = i + 1 == words.len();
@@ -75,19 +81,33 @@ pub fn to_srt(cues: &[CaptionCue]) -> String {
 pub fn to_vtt(cues: &[CaptionCue]) -> String {
     let mut out = String::from("WEBVTT\n\n");
     for c in cues {
-        out.push_str(&format!("{} --> {}\n{}\n\n", stamp(c.start_s, '.'), stamp(c.end_s, '.'), clean(&c.text)));
+        out.push_str(&format!(
+            "{} --> {}\n{}\n\n",
+            stamp(c.start_s, '.'),
+            stamp(c.end_s, '.'),
+            clean(&c.text)
+        ));
     }
     out
 }
 
 fn stamp(seconds: f32, separator: char) -> String {
     let ms = (f64::from(seconds.max(0.0)) * 1000.0).round() as u64;
-    format!("{:02}:{:02}:{:02}{separator}{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+    format!(
+        "{:02}:{:02}:{:02}{separator}{:03}",
+        ms / 3_600_000,
+        ms / 60_000 % 60,
+        ms / 1000 % 60,
+        ms % 1000
+    )
 }
 
 /// One line with no cue-timing arrow, which would break the file.
 fn clean(text: &str) -> String {
-    text.replace("-->", "->").split_whitespace().collect::<Vec<_>>().join(" ")
+    text.replace("-->", "->")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(test)]
@@ -95,7 +115,13 @@ mod tests {
     use super::*;
 
     fn words(spec: &[(&str, f32, f32)]) -> Vec<WordTiming> {
-        spec.iter().map(|&(t, s, e)| WordTiming { text: t.into(), start_s: s, end_s: e }).collect()
+        spec.iter()
+            .map(|&(t, s, e)| WordTiming {
+                text: t.into(),
+                start_s: s,
+                end_s: e,
+            })
+            .collect()
     }
 
     #[test]
@@ -122,31 +148,59 @@ mod tests {
     #[test]
     fn long_runs_split_by_length() {
         let w: Vec<WordTiming> = (0..40)
-            .map(|i| WordTiming { text: "word".into(), start_s: i as f32 * 0.2, end_s: i as f32 * 0.2 + 0.15 })
+            .map(|i| WordTiming {
+                text: "word".into(),
+                start_s: i as f32 * 0.2,
+                end_s: i as f32 * 0.2 + 0.15,
+            })
             .collect();
         let cues = cues_from_words(&w);
         assert!(cues.len() > 3);
         assert!(cues.iter().all(|c| c.text.chars().count() <= MAX_CHARS));
-        assert!(cues.iter().all(|c| c.end_s - c.start_s <= MAX_SECONDS + 0.01));
-        assert_eq!(cues.iter().map(|c| c.text.split(' ').count()).sum::<usize>(), 40);
+        assert!(
+            cues.iter()
+                .all(|c| c.end_s - c.start_s <= MAX_SECONDS + 0.01)
+        );
+        assert_eq!(
+            cues.iter()
+                .map(|c| c.text.split(' ').count())
+                .sum::<usize>(),
+            40
+        );
     }
 
     #[test]
     fn writes_srt_and_vtt() {
         let cues = vec![
-            CaptionCue { start_s: 0.0, end_s: 1.25, text: "Hello --> there".into() },
-            CaptionCue { start_s: 3661.5, end_s: 3662.0, text: "Line\nbreak".into() },
+            CaptionCue {
+                start_s: 0.0,
+                end_s: 1.25,
+                text: "Hello --> there".into(),
+            },
+            CaptionCue {
+                start_s: 3661.5,
+                end_s: 3662.0,
+                text: "Line\nbreak".into(),
+            },
         ];
         assert_eq!(
             to_srt(&cues),
             "1\n00:00:00,000 --> 00:00:01,250\nHello -> there\n\n2\n01:01:01,500 --> 01:01:02,000\nLine break\n\n"
         );
-        assert!(to_vtt(&cues).starts_with("WEBVTT\n\n00:00:00.000 --> 00:00:01.250\nHello -> there\n\n"));
+        assert!(
+            to_vtt(&cues)
+                .starts_with("WEBVTT\n\n00:00:00.000 --> 00:00:01.250\nHello -> there\n\n")
+        );
     }
 
     #[test]
     fn ignores_malformed_and_empty_words() {
-        let w = words(&[("", 0.0, 0.1), ("one", f32::NAN, 1.0), ("two", 0.2, 0.1), ("three", 0.3, 0.4)]);
+        let w = words(&[
+            ("", 0.0, 0.1),
+            ("one", f32::NAN, 1.0),
+            ("two", 0.2, 0.1),
+            ("three", 0.3, 0.4),
+        ]);
         let cues = cues_from_words(&w);
         assert_eq!(cues.len(), 1);
         assert_eq!(cues[0].text, "three");

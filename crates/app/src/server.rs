@@ -1404,7 +1404,7 @@ async fn project_file(
     let mut res = ServeFile::new(path)
         .oneshot(req)
         .await
-        .map_err(|e| anyhow::anyhow!(e))?
+        .unwrap_or_else(|e| match e {})
         .map(Body::new);
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
@@ -1565,7 +1565,7 @@ async fn download(
     let mut res = ServeFile::new(path)
         .oneshot(req)
         .await
-        .map_err(|e| anyhow::anyhow!(e))?
+        .unwrap_or_else(|e| match e {})
         .map(Body::new);
     if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
         res.headers_mut().insert(header::CONTENT_DISPOSITION, v);

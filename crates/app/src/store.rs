@@ -129,7 +129,7 @@ impl ProjectStore {
             .flatten()
             .filter_map(|e| Project::load(&e.path()).ok())
             .collect();
-        out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        out.sort_by_key(|p| std::cmp::Reverse(p.created_at));
         out
     }
 

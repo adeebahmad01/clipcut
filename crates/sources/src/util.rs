@@ -6,18 +6,25 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 const STOPWORDS: &[&str] = &[
-    "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "could", "did", "do", "does", "for", "from",
-    "had", "has", "have", "he", "her", "his", "i", "if", "in", "into", "is", "it", "its", "just", "me", "my", "no",
-    "not", "of", "on", "or", "our", "out", "she", "so", "than", "that", "the", "their", "them", "then", "there",
-    "these", "they", "this", "those", "to", "too", "up", "us", "was", "we", "were", "what", "when", "which", "who",
-    "will", "with", "would", "you", "your", "about", "all", "also", "how", "like", "more", "now", "only", "one",
-    "some", "very", "get", "got", "im", "dont", "thats", "its", "gonna", "uh", "um", "yeah", "oh", "s", "t",
+    "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "could", "did", "do",
+    "does", "for", "from", "had", "has", "have", "he", "her", "his", "i", "if", "in", "into", "is",
+    "it", "its", "just", "me", "my", "no", "not", "of", "on", "or", "our", "out", "she", "so",
+    "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those",
+    "to", "too", "up", "us", "was", "we", "were", "what", "when", "which", "who", "will", "with",
+    "would", "you", "your", "about", "all", "also", "how", "like", "more", "now", "only", "one",
+    "some", "very", "get", "got", "im", "dont", "thats", "its", "gonna", "uh", "um", "yeah", "oh",
+    "s", "t",
 ];
 
 /// Lowercase alphanumeric tokens ("Webb's" -> "webbs").
 pub fn words(s: &str) -> Vec<String> {
     s.split(|c: char| !(c.is_alphanumeric() || c == '\''))
-        .map(|w| w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>())
+        .map(|w| {
+            w.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        })
         .filter(|w| !w.is_empty())
         .collect()
 }
@@ -87,28 +94,42 @@ pub fn slug(s: &str) -> String {
 /// Control-free, whitespace-collapsed text cut to at most `max_chars` chars.
 pub(crate) fn clean_text(s: &str, max_chars: usize) -> String {
     let joined = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    joined.chars().filter(|c| !c.is_control()).take(max_chars).collect::<String>().trim_end().to_string()
+    joined
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(max_chars)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
 }
 
 /// Lowercased host without `www.`.
 pub fn host(url: &str) -> String {
     url::Url::parse(url)
         .ok()
-        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_lowercase()))
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h.trim_start_matches("www.").to_lowercase())
+        })
         .unwrap_or_default()
 }
 
 pub(crate) fn http_url(s: &str) -> bool {
     url::Url::parse(s).is_ok_and(|u| {
-        matches!(u.scheme(), "http" | "https") && u.host_str().is_some()
-            && u.username().is_empty() && u.password().is_none()
+        matches!(u.scheme(), "http" | "https")
+            && u.host_str().is_some()
+            && u.username().is_empty()
+            && u.password().is_none()
     })
 }
 
 pub(crate) fn validate_stem(stem: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
-        !stem.is_empty() && stem.len() <= 100
-            && stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'),
+        !stem.is_empty()
+            && stem.len() <= 100
+            && stem
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'),
         "asset stem must be 1-100 ASCII letters, digits, '-' or '_'"
     );
     Ok(())
@@ -124,14 +145,21 @@ pub(crate) fn mock_base() -> Option<String> {
         std::net::IpAddr::V4(v) => v.is_private() || v.is_loopback(),
         std::net::IpAddr::V6(v) => v.is_loopback() || v.is_unique_local(),
     };
-    (local && u.scheme() == "http" && u.username().is_empty() && u.password().is_none()
-        && u.path() == "/" && u.query().is_none() && u.fragment().is_none())
-        .then(|| u.as_str().trim_end_matches('/').to_string())
+    (local
+        && u.scheme() == "http"
+        && u.username().is_empty()
+        && u.password().is_none()
+        && u.path() == "/"
+        && u.query().is_none()
+        && u.fragment().is_none())
+    .then(|| u.as_str().trim_end_matches('/').to_string())
 }
 
 pub(crate) fn endpoint(service: &str, default: &str) -> String {
     if let Some(base) = mock_base() {
-        let path = url::Url::parse(default).map(|u| u.path().to_string()).unwrap_or_default();
+        let path = url::Url::parse(default)
+            .map(|u| u.path().to_string())
+            .unwrap_or_default();
         format!("{base}/sources-mock/{service}{path}")
     } else {
         default.to_string()
@@ -139,16 +167,24 @@ pub(crate) fn endpoint(service: &str, default: &str) -> String {
 }
 
 pub(crate) fn check_mock_key(key: &str) -> anyhow::Result<()> {
-    anyhow::ensure!(mock_base().is_none() || key.starts_with("clipcut-mock-"),
-        "mock mode refuses to send real provider keys");
+    anyhow::ensure!(
+        mock_base().is_none() || key.starts_with("clipcut-mock-"),
+        "mock mode refuses to send real provider keys"
+    );
     Ok(())
 }
 
 async fn response_bytes(mut r: reqwest::Response, max: usize) -> anyhow::Result<Vec<u8>> {
-    anyhow::ensure!(r.content_length().is_none_or(|n| n <= max as u64), "HTTP body exceeds {max} bytes");
+    anyhow::ensure!(
+        r.content_length().is_none_or(|n| n <= max as u64),
+        "HTTP body exceeds {max} bytes"
+    );
     let mut out = Vec::new();
     while let Some(b) = r.chunk().await? {
-        anyhow::ensure!(out.len().saturating_add(b.len()) <= max, "HTTP body exceeds {max} bytes");
+        anyhow::ensure!(
+            out.len().saturating_add(b.len()) <= max,
+            "HTTP body exceeds {max} bytes"
+        );
         out.extend_from_slice(&b);
     }
     Ok(out)
@@ -156,16 +192,25 @@ async fn response_bytes(mut r: reqwest::Response, max: usize) -> anyhow::Result<
 
 /// Preserve ProviderError for key rotation, but never buffer an unbounded
 /// error page (or expose signed URLs / keys from its body).
-pub(crate) async fn check(service: &str, r: reqwest::Response) -> anyhow::Result<reqwest::Response> {
+pub(crate) async fn check(
+    service: &str,
+    r: reqwest::Response,
+) -> anyhow::Result<reqwest::Response> {
     if r.status().is_success() {
         return Ok(r);
     }
     Err(clipcut_core::keys::ProviderError {
-        service: service.into(), status: r.status().as_u16(), message: "request failed".into(),
-    }.into())
+        service: service.into(),
+        status: r.status().as_u16(),
+        message: "request failed".into(),
+    }
+    .into())
 }
 
-pub(crate) async fn json_response(service: &str, r: reqwest::Response) -> anyhow::Result<serde_json::Value> {
+pub(crate) async fn json_response(
+    service: &str,
+    r: reqwest::Response,
+) -> anyhow::Result<serde_json::Value> {
     let bytes = response_bytes(check(service, r).await?, 8 * 1024 * 1024).await?;
     Ok(serde_json::from_slice(&bytes)?)
 }
@@ -178,7 +223,9 @@ pub(crate) async fn text_response(service: &str, r: reqwest::Response) -> anyhow
 /// A guard also removes partial downloads when an outer timeout cancels us.
 struct PartialFile(PathBuf);
 impl Drop for PartialFile {
-    fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); }
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 async fn read_capped(reader: impl AsyncRead + Unpin, max: usize) -> anyhow::Result<String> {
@@ -191,7 +238,10 @@ async fn read_capped(reader: impl AsyncRead + Unpin, max: usize) -> anyhow::Resu
 /// Unlike a direct-child timeout, a cancelled yt-dlp also kills its ffmpeg
 /// children. Output pipes are capped to prevent malformed metadata flooding RAM.
 pub(crate) async fn run(
-    program: &Path, args: &[&str], cwd: Option<&Path>, timeout: Duration,
+    program: &Path,
+    args: &[&str],
+    cwd: Option<&Path>,
+    timeout: Duration,
 ) -> anyhow::Result<clipcut_core::tools::Output> {
     use std::process::Stdio;
     struct Group(u32);
@@ -200,16 +250,28 @@ pub(crate) async fn run(
             #[cfg(unix)]
             {
                 // SAFETY: kill only our child's dedicated process group.
-                unsafe extern "C" { fn kill(pid: i32, signal: i32) -> i32; }
-                if self.0 > 0 { unsafe { kill(-(self.0 as i32), 9); } }
+                unsafe extern "C" {
+                    fn kill(pid: i32, signal: i32) -> i32;
+                }
+                if self.0 > 0 {
+                    unsafe {
+                        kill(-(self.0 as i32), 9);
+                    }
+                }
             }
         }
     }
     let mut cmd = tokio::process::Command::new(program);
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     #[cfg(unix)]
     cmd.process_group(0);
-    if let Some(dir) = cwd { cmd.current_dir(dir); }
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
     let mut child = cmd.spawn()?;
     let group = Group(child.id().unwrap_or(0));
     let stdout = child.stdout.take().unwrap();
@@ -217,13 +279,32 @@ pub(crate) async fn run(
     let result = tokio::time::timeout(timeout, async {
         let (status, stdout, stderr) = tokio::try_join!(
             async { child.wait().await.map_err(anyhow::Error::from) },
-            read_capped(stdout, 4 * 1024 * 1024), read_capped(stderr, 256 * 1024)
+            read_capped(stdout, 4 * 1024 * 1024),
+            read_capped(stderr, 256 * 1024)
         )?;
-        anyhow::ensure!(status.success(), "{} exited with {status}: {}",
+        anyhow::ensure!(
+            status.success(),
+            "{} exited with {status}: {}",
             program.file_name().unwrap_or_default().to_string_lossy(),
-            stderr.chars().rev().take(600).collect::<String>().chars().rev().collect::<String>());
+            stderr
+                .chars()
+                .rev()
+                .take(600)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect::<String>()
+        );
         Ok::<_, anyhow::Error>(clipcut_core::tools::Output { stdout, stderr })
-    }).await.map_err(|_| anyhow::anyhow!("{} timed out after {}s", program.display(), timeout.as_secs()))?;
+    })
+    .await
+    .map_err(|_| {
+        anyhow::anyhow!(
+            "{} timed out after {}s",
+            program.display(),
+            timeout.as_secs()
+        )
+    })?;
     drop(group);
     result
 }
@@ -231,9 +312,12 @@ pub(crate) async fn run(
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub(crate) async fn bounded<T>(
-    name: &str, timeout: Duration, future: impl std::future::Future<Output = anyhow::Result<T>>,
+    name: &str,
+    timeout: Duration,
+    future: impl std::future::Future<Output = anyhow::Result<T>>,
 ) -> anyhow::Result<T> {
-    tokio::time::timeout(timeout, future).await
+    tokio::time::timeout(timeout, future)
+        .await
         .map_err(|_| anyhow::anyhow!("{name} exceeded its {}s budget", timeout.as_secs()))?
 }
 
@@ -247,12 +331,21 @@ pub fn is_transient(e: &anyhow::Error) -> bool {
             return transient_status(p.status);
         }
         if let Some(r) = cause.downcast_ref::<reqwest::Error>() {
-            if let Some(status) = r.status() { return transient_status(status.as_u16()); }
-            if r.is_timeout() || r.is_connect() || r.is_request() || r.is_body() { return true; }
+            if let Some(status) = r.status() {
+                return transient_status(status.as_u16());
+            }
+            if r.is_timeout() || r.is_connect() || r.is_request() || r.is_body() {
+                return true;
+            }
         }
         if let Some(io) = cause.downcast_ref::<std::io::Error>()
-            && matches!(io.kind(), ErrorKind::TimedOut | ErrorKind::ConnectionReset
-                | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe)
+            && matches!(
+                io.kind(),
+                ErrorKind::TimedOut
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::ConnectionAborted
+                    | ErrorKind::BrokenPipe
+            )
         {
             return true;
         }
@@ -267,20 +360,32 @@ fn transient_status(status: u16) -> bool {
 /// yt-dlp and timeouts only leave text ("HTTP Error 503", "Read timed out").
 fn transient_message(message: &str) -> bool {
     const NETWORK: &[&str] = &[
-        "timed out", "connection reset", "connection aborted", "broken pipe", "remote end closed",
-        "remotedisconnected", "incompleteread", "temporary failure in name resolution",
+        "timed out",
+        "connection reset",
+        "connection aborted",
+        "broken pipe",
+        "remote end closed",
+        "remotedisconnected",
+        "incompleteread",
+        "temporary failure in name resolution",
     ];
     let m = message.to_ascii_lowercase();
     NETWORK.iter().any(|n| m.contains(n))
         || m.match_indices("http error ").any(|(i, p)| {
-            m[i + p.len()..].get(..3).and_then(|code| code.parse().ok()).is_some_and(transient_status)
+            m[i + p.len()..]
+                .get(..3)
+                .and_then(|code| code.parse().ok())
+                .is_some_and(transient_status)
         })
 }
 
 /// `dest_dir/<stem>.<ext>` relative to the project dir (`dest_dir`'s parent).
 pub fn relative_to_project(dest_dir: &Path, file: &Path) -> String {
     let base = dest_dir.parent().unwrap_or(dest_dir);
-    file.strip_prefix(base).unwrap_or(file).to_string_lossy().replace('\\', "/")
+    file.strip_prefix(base)
+        .unwrap_or(file)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 /// Stream `url` to `dest` atomically with an explicit per-request timeout
@@ -294,7 +399,10 @@ pub async fn download_to(
     referer: Option<&str>,
 ) -> anyhow::Result<u64> {
     use futures::StreamExt;
-    anyhow::ensure!(http_url(url), "download URL must be HTTP(S), without embedded credentials");
+    anyhow::ensure!(
+        http_url(url),
+        "download URL must be HTTP(S), without embedded credentials"
+    );
     let mut req = http.get(url).timeout(timeout);
     if let Some(r) = referer {
         req = req.header(reqwest::header::REFERER, r);
@@ -337,7 +445,9 @@ pub async fn download_to(
 /// Read a cache file if it is younger than `max_age`.
 pub fn read_fresh(path: &Path, max_age: Duration) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
-    if meta.len() > 8 * 1024 * 1024 { return None; }
+    if meta.len() > 8 * 1024 * 1024 {
+        return None;
+    }
     let age = meta.modified().ok()?.elapsed().unwrap_or(Duration::MAX);
     if age > max_age {
         return None;
@@ -347,7 +457,9 @@ pub fn read_fresh(path: &Path, max_age: Duration) -> Option<String> {
 
 /// Remove any `<stem>.*` leftovers in `dir` (previous fetches of the same beat).
 pub fn clear_stem(dir: &Path, stem: &str) {
-    if validate_stem(stem).is_err() { return; }
+    if validate_stem(stem).is_err() {
+        return;
+    }
     if let Ok(entries) = std::fs::read_dir(dir) {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
@@ -371,13 +483,19 @@ mod tests {
         assert!(similarity("Drake Hotline Bling", "drake hotline bling") > 0.99);
         assert!(similarity("distracted boyfriend", "Distracted Boyfriend") > 0.99);
         assert!(similarity("drake", "Drake Hotline Bling") >= 0.8);
-        assert!(similarity("change my mind", "Change My Mind") > similarity("change my mind", "Two Buttons"));
+        assert!(
+            similarity("change my mind", "Change My Mind")
+                > similarity("change my mind", "Two Buttons")
+        );
         assert!(similarity("Distracted Boyfriend", "Two Buttons") < 0.3);
     }
 
     #[test]
     fn content_words_drop_stopwords() {
-        assert_eq!(content_words("The James Webb telescope is huge"), vec!["james", "webb", "telescope", "huge"]);
+        assert_eq!(
+            content_words("The James Webb telescope is huge"),
+            vec!["james", "webb", "telescope", "huge"]
+        );
     }
 
     #[test]
@@ -397,7 +515,13 @@ mod tests {
     #[test]
     fn transient_failures_are_told_apart_from_final_ones() {
         use clipcut_core::keys::ProviderError;
-        let status = |status| anyhow::Error::from(ProviderError { service: "download".into(), status, message: String::new() });
+        let status = |status| {
+            anyhow::Error::from(ProviderError {
+                service: "download".into(),
+                status,
+                message: String::new(),
+            })
+        };
         for code in [408, 429, 500, 502, 503] {
             assert!(is_transient(&status(code)), "{code}");
         }
@@ -406,8 +530,12 @@ mod tests {
         }
         assert!(is_transient(&status(503).context("Downloading GIPHY")));
         let reset = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
-        assert!(is_transient(&anyhow::Error::from(reset).context("reading body")));
-        assert!(!is_transient(&std::io::Error::from(std::io::ErrorKind::NotFound).into()));
+        assert!(is_transient(
+            &anyhow::Error::from(reset).context("reading body")
+        ));
+        assert!(!is_transient(
+            &std::io::Error::from(std::io::ErrorKind::NotFound).into()
+        ));
         for line in [
             "yt-dlp exited with exit status: 1: ERROR: unable to download video data: HTTP Error 503: Service Unavailable",
             "ERROR: [youtube] abc: Unable to download API page: HTTP Error 429: Too Many Requests",
@@ -440,7 +568,10 @@ mod tests {
         let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
         socket.connect("192.0.2.1:80").unwrap();
         let ip = socket.local_addr().unwrap().ip();
-        let url = format!("http://{ip}:{}/clip.gif", listener.local_addr().unwrap().port());
+        let url = format!(
+            "http://{ip}:{}/clip.gif",
+            listener.local_addr().unwrap().port()
+        );
         let task = tokio::spawn(async move {
             for first in std::iter::once(true).chain(std::iter::repeat(false)) {
                 let (mut stream, _) = listener.accept().await.unwrap();
@@ -462,20 +593,42 @@ mod tests {
 
     #[tokio::test]
     async fn a_dropped_connection_is_transient_and_the_next_try_downloads() {
-        let (url, task) = drop_first_then(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nGIF8").await;
-        let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
-        let dest = std::env::temp_dir().join(format!("clipcut-retry-{}.gif", uuid::Uuid::new_v4().simple()));
-        let first = download_to(&http, &url, &dest, 1024, Duration::from_secs(5), None).await.unwrap_err();
+        let (url, task) = drop_first_then(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nGIF8",
+        )
+        .await;
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        let dest = std::env::temp_dir().join(format!(
+            "clipcut-retry-{}.gif",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let first = download_to(&http, &url, &dest, 1024, Duration::from_secs(5), None)
+            .await
+            .unwrap_err();
         assert!(is_transient(&first), "{first:#}");
         assert!(!dest.exists());
-        assert_eq!(download_to(&http, &url, &dest, 1024, Duration::from_secs(5), None).await.unwrap(), 4);
+        assert_eq!(
+            download_to(&http, &url, &dest, 1024, Duration::from_secs(5), None)
+                .await
+                .unwrap(),
+            4
+        );
         assert_eq!(std::fs::read(&dest).unwrap(), b"GIF8");
         let _ = std::fs::remove_file(&dest);
         task.abort();
 
-        let (url, task) = drop_first_then(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+        let (url, task) = drop_first_then(
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
         let _ = download_to(&http, &url, &dest, 1024, Duration::from_secs(5), None).await;
-        let missing = download_to(&http, &url, &dest, 1024, Duration::from_secs(5), None).await.unwrap_err();
+        let missing = download_to(&http, &url, &dest, 1024, Duration::from_secs(5), None)
+            .await
+            .unwrap_err();
         assert!(!is_transient(&missing), "{missing:#}");
         task.abort();
     }
@@ -484,8 +637,26 @@ mod tests {
     async fn subprocess_is_bounded() {
         #[cfg(unix)]
         {
-            assert!(run(Path::new("/bin/sh"), &["-c", "sleep 20"], None, Duration::from_millis(50)).await.is_err());
-            assert!(run(Path::new("/bin/sh"), &["-c", "head -c 5000000 /dev/zero"], None, Duration::from_secs(3)).await.is_err());
+            assert!(
+                run(
+                    Path::new("/bin/sh"),
+                    &["-c", "sleep 20"],
+                    None,
+                    Duration::from_millis(50)
+                )
+                .await
+                .is_err()
+            );
+            assert!(
+                run(
+                    Path::new("/bin/sh"),
+                    &["-c", "head -c 5000000 /dev/zero"],
+                    None,
+                    Duration::from_secs(3)
+                )
+                .await
+                .is_err()
+            );
         }
     }
 }

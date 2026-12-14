@@ -89,7 +89,6 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
 }
 
 pub mod ease {
-    use std::f32::consts::PI;
 
     pub fn out_cubic(t: f32) -> f32 {
         1.0 - (1.0 - t).powi(3)
@@ -103,9 +102,6 @@ pub mod ease {
         } else {
             1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
         }
-    }
-    pub fn in_out_sine(t: f32) -> f32 {
-        -((PI * t).cos() - 1.0) / 2.0
     }
     pub fn out_expo(t: f32) -> f32 {
         if t >= 1.0 {
@@ -233,7 +229,7 @@ fn box_blur_v(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize) {
 
 /// Straight-alpha RGBA bytes -> premultiplied pixmap.
 pub fn pixmap_from_rgba(w: u32, h: u32, mut data: Vec<u8>) -> Option<Pixmap> {
-    for p in data.chunks_exact_mut(4) {
+    for p in data.as_chunks_mut::<4>().0 {
         let a = p[3] as u32;
         if a < 255 {
             p[0] = ((p[0] as u32 * a + 127) / 255) as u8;
@@ -246,7 +242,7 @@ pub fn pixmap_from_rgba(w: u32, h: u32, mut data: Vec<u8>) -> Option<Pixmap> {
 
 /// Premultiplied tiny-skia pixels -> straight-alpha PNG pixels.
 pub fn unpremultiply(mut data: Vec<u8>) -> Vec<u8> {
-    for p in data.chunks_exact_mut(4) {
+    for p in data.as_chunks_mut::<4>().0 {
         let a = p[3] as u32;
         if a > 0 && a < 255 {
             for c in &mut p[..3] {
@@ -285,7 +281,7 @@ pub fn bounded_crop(c: RectF) -> RectF {
 /// Multiply RGB of a premultiplied pixmap (darken backdrops).
 pub fn darken(px: &mut Pixmap, factor: f32, saturation: f32) {
     let f = factor.clamp(0.0, 1.0);
-    for p in px.data_mut().chunks_exact_mut(4) {
+    for p in px.data_mut().as_chunks_mut::<4>().0 {
         let (r, g, b) = (p[0] as f32, p[1] as f32, p[2] as f32);
         let l = 0.299 * r + 0.587 * g + 0.114 * b;
         let a = p[3] as f32;

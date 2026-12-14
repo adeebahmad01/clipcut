@@ -33,20 +33,32 @@ pub struct Progress {
 }
 
 impl Progress {
-    pub fn new(project_id: impl Into<String>, sink: Arc<dyn Fn(ProgressEvent) + Send + Sync>) -> Self {
-        Self { project_id: project_id.into(), stage: None, sink }
+    pub fn new(
+        project_id: impl Into<String>,
+        sink: Arc<dyn Fn(ProgressEvent) + Send + Sync>,
+    ) -> Self {
+        Self {
+            project_id: project_id.into(),
+            stage: None,
+            sink,
+        }
     }
 
     /// A sink that only logs through `tracing`.
     pub fn log_only(project_id: impl Into<String>) -> Self {
         Self::new(
             project_id,
-            Arc::new(|e: ProgressEvent| tracing::info!(stage = ?e.stage, beat = ?e.beat_id, "{}", e.message)),
+            Arc::new(
+                |e: ProgressEvent| tracing::info!(stage = ?e.stage, beat = ?e.beat_id, "{}", e.message),
+            ),
         )
     }
 
     pub fn for_stage(&self, stage: Stage) -> Self {
-        Self { stage: Some(stage), ..self.clone() }
+        Self {
+            stage: Some(stage),
+            ..self.clone()
+        }
     }
 
     /// A view whose fractions land in `start..start + len` of this one, for
@@ -84,7 +96,12 @@ impl Progress {
     }
     /// Stage fraction 0..=1 with a status line.
     pub fn fraction(&self, progress: f32, message: impl Into<String>) {
-        self.emit(None, Some(progress.clamp(0.0, 1.0)), Level::Info, message.into());
+        self.emit(
+            None,
+            Some(progress.clamp(0.0, 1.0)),
+            Level::Info,
+            message.into(),
+        );
     }
     pub fn beat(&self, beat_id: &str, message: impl Into<String>) {
         self.emit(Some(beat_id), None, Level::Info, message.into());

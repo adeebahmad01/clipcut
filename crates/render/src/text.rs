@@ -4,11 +4,13 @@
 use std::sync::LazyLock;
 
 use ab_glyph::{Font, FontRef, GlyphId, OutlineCurve, VariableFont};
-use resvg::tiny_skia::{self as sk, LineCap, LineJoin, Path, PathBuilder, Pixmap, Stroke, Transform};
+use resvg::tiny_skia::{
+    self as sk, LineCap, LineJoin, Path, PathBuilder, Pixmap, Stroke, Transform,
+};
 
 use clipcut_core::timeline::{Align, FontKind, Rgba};
 
-use crate::util::{color, color_alpha, paint, rounded_rect};
+use crate::util::{color_alpha, paint, rounded_rect};
 
 static ANTON: &[u8] = include_bytes!("../../../assets/fonts/Anton-Regular.ttf");
 static ARCHIVO: &[u8] = include_bytes!("../../../assets/fonts/ArchivoBlack-Regular.ttf");
@@ -37,7 +39,13 @@ impl FontFace {
             .outline(font.glyph_id('H'))
             .map(|o| o.bounds.max.y / upem)
             .unwrap_or(0.7);
-        Self { font, upem, cap, line, tracking }
+        Self {
+            font,
+            upem,
+            cap,
+            line,
+            tracking,
+        }
     }
 
     pub fn scale(&self, size: f32) -> f32 {
@@ -57,7 +65,11 @@ impl FontFace {
             x += self.font.h_advance_unscaled(id) * s + self.tracking * size;
             prev = Some(id);
         }
-        x - if text.is_empty() { 0.0 } else { self.tracking * size }
+        x - if text.is_empty() {
+            0.0
+        } else {
+            self.tracking * size
+        }
     }
 
     /// Append glyph outlines of `text` to `pb` with the pen at (x, baseline).
@@ -80,7 +92,9 @@ impl FontFace {
                         OutlineCurve::Quad(a, _, b) => (map(*a), map(*b)),
                         OutlineCurve::Cubic(a, _, _, b) => (map(*a), map(*b)),
                     };
-                    let joined = last.is_some_and(|l| (l.0 - start.0).abs() < 1e-3 && (l.1 - start.1).abs() < 1e-3);
+                    let joined = last.is_some_and(|l| {
+                        (l.0 - start.0).abs() < 1e-3 && (l.1 - start.1).abs() < 1e-3
+                    });
                     if !joined {
                         if open {
                             pb.close();
@@ -139,7 +153,10 @@ pub fn face(kind: FontKind) -> &'static FontFace {
 
 /// Lowercased alphanumerics, for matching highlight words.
 pub fn norm(word: &str) -> String {
-    word.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    word.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 #[derive(Debug, Clone)]
@@ -165,22 +182,44 @@ pub struct Layout {
     pub cap_h: f32,
     /// Visual block height: cap height of the first line + line advances.
     pub height: f32,
-    pub width: f32,
 }
 
 fn wrap(face: &FontFace, words: &[String], size: f32, max_w: f32) -> (Vec<LWord>, Vec<LLine>) {
     let space = face.measure(" ", size).max(size * 0.22);
-    let lw: Vec<LWord> = words.iter().map(|w| LWord { text: w.clone(), width: face.measure(w, size) }).collect();
+    let lw: Vec<LWord> = words
+        .iter()
+        .map(|w| LWord {
+            text: w.clone(),
+            width: face.measure(w, size),
+        })
+        .collect();
     let mut lines: Vec<LLine> = Vec::new();
-    let mut cur = LLine { words: vec![], width: 0.0 };
+    let mut cur = LLine {
+        words: vec![],
+        width: 0.0,
+    };
     for (i, w) in lw.iter().enumerate() {
-        let add = if cur.words.is_empty() { w.width } else { space + w.width };
+        let add = if cur.words.is_empty() {
+            w.width
+        } else {
+            space + w.width
+        };
         if !cur.words.is_empty() && cur.width + add > max_w {
-            lines.push(std::mem::replace(&mut cur, LLine { words: vec![], width: 0.0 }));
+            lines.push(std::mem::replace(
+                &mut cur,
+                LLine {
+                    words: vec![],
+                    width: 0.0,
+                },
+            ));
             cur.words.push((i, 0.0));
             cur.width = w.width;
         } else {
-            let x = if cur.words.is_empty() { 0.0 } else { cur.width + space };
+            let x = if cur.words.is_empty() {
+                0.0
+            } else {
+                cur.width + space
+            };
             cur.words.push((i, x));
             cur.width += add;
         }
@@ -193,9 +232,20 @@ fn wrap(face: &FontFace, words: &[String], size: f32, max_w: f32) -> (Vec<LWord>
 
 /// Lay out `text` inside `max_w` x `max_h`, shrinking from `size` until it
 /// fits. Balances 2-line layouts so a lone word doesn't dangle.
-pub fn layout(kind: FontKind, text: &str, size: f32, max_w: f32, max_h: f32, uppercase: bool) -> Layout {
+pub fn layout(
+    kind: FontKind,
+    text: &str,
+    size: f32,
+    max_w: f32,
+    max_h: f32,
+    uppercase: bool,
+) -> Layout {
     let face = face(kind);
-    let text = if uppercase { text.to_uppercase() } else { text.to_string() };
+    let text = if uppercase {
+        text.to_uppercase()
+    } else {
+        text.to_string()
+    };
     let words: Vec<String> = text.split_whitespace().map(str::to_string).collect();
     let mut size = size.max(4.0);
     loop {
@@ -215,7 +265,15 @@ pub fn layout(kind: FontKind, text: &str, size: f32, max_w: f32, max_h: f32, upp
         let width = lines.iter().map(|l| l.width).fold(0.0, f32::max);
         let widest_word = lw.iter().map(|w| w.width).fold(0.0, f32::max);
         if (height <= max_h && widest_word <= max_w && width <= max_w) || size <= 8.0 {
-            return Layout { kind, size, words: lw, lines, line_h, cap_h, height, width };
+            return Layout {
+                kind,
+                size,
+                words: lw,
+                lines,
+                line_h,
+                cap_h,
+                height,
+            };
         }
         size *= 0.93;
     }
@@ -234,7 +292,15 @@ pub struct DrawOpts<'a> {
 }
 
 /// Draw a layout with its block's top-left at (x, y), aligned inside `box_w`.
-pub fn draw_layout(px: &mut Pixmap, lay: &Layout, x: f32, y: f32, box_w: f32, opts: &DrawOpts, transform: Transform) {
+pub fn draw_layout(
+    px: &mut Pixmap,
+    lay: &Layout,
+    x: f32,
+    y: f32,
+    box_w: f32,
+    opts: &DrawOpts,
+    transform: Transform,
+) {
     let face = face(lay.kind);
     let mut budget = opts.reveal_chars.unwrap_or(usize::MAX);
     // (path, word index)
@@ -252,7 +318,9 @@ pub fn draw_layout(px: &mut Pixmap, lay: &Layout, x: f32, y: f32, box_w: f32, op
             let pad_y = lay.size * 0.2;
             let top = baseline - lay.cap_h - pad_y;
             let h = lay.cap_h + pad_y * 2.0;
-            if let Some(p) = rounded_rect(lx - pad_x, top, line.width + pad_x * 2.0, h, lay.size * 0.2) {
+            if let Some(p) =
+                rounded_rect(lx - pad_x, top, line.width + pad_x * 2.0, h, lay.size * 0.2)
+            {
                 pills.push(p);
             }
         }
@@ -262,7 +330,11 @@ pub fn draw_layout(px: &mut Pixmap, lay: &Layout, x: f32, y: f32, box_w: f32, op
             }
             let word = &lay.words[wi].text;
             let n = word.chars().count();
-            let shown: String = if budget >= n { word.clone() } else { word.chars().take(budget).collect() };
+            let shown: String = if budget >= n {
+                word.clone()
+            } else {
+                word.chars().take(budget).collect()
+            };
             budget = budget.saturating_sub(n + 1);
             if let Some(path) = face.path(&shown, lay.size, lx + wx, baseline) {
                 glyphs.push((path, wi));
@@ -274,9 +346,21 @@ pub fn draw_layout(px: &mut Pixmap, lay: &Layout, x: f32, y: f32, box_w: f32, op
         for p in &pills {
             if opts.shadow {
                 let t = transform.pre_translate(0.0, lay.size * 0.06);
-                px.fill_path(p, &paint(color_alpha(Rgba(0, 0, 0, 110), op)), sk::FillRule::Winding, t, None);
+                px.fill_path(
+                    p,
+                    &paint(color_alpha(Rgba(0, 0, 0, 110), op)),
+                    sk::FillRule::Winding,
+                    t,
+                    None,
+                );
             }
-            px.fill_path(p, &paint(color_alpha(bg, op)), sk::FillRule::Winding, transform, None);
+            px.fill_path(
+                p,
+                &paint(color_alpha(bg, op)),
+                sk::FillRule::Winding,
+                transform,
+                None,
+            );
         }
     }
     let stroke_w = opts.stroke.map(|(_, w)| w).unwrap_or(0.0);
@@ -299,19 +383,30 @@ pub fn draw_layout(px: &mut Pixmap, lay: &Layout, x: f32, y: f32, box_w: f32, op
     }
     for (p, wi) in &glyphs {
         let c = (opts.color_of)(*wi);
-        px.fill_path(p, &paint(color_alpha(c, op)), sk::FillRule::Winding, transform, None);
+        px.fill_path(
+            p,
+            &paint(color_alpha(c, op)),
+            sk::FillRule::Winding,
+            transform,
+            None,
+        );
     }
 }
 
 pub fn stroke(width: f32) -> Stroke {
-    Stroke { width: width * 2.0, line_join: LineJoin::Round, line_cap: LineCap::Round, ..Stroke::default() }
+    Stroke {
+        width: width * 2.0,
+        line_join: LineJoin::Round,
+        line_cap: LineCap::Round,
+        ..Stroke::default()
+    }
 }
 
 /// Total characters drawn by a typewriter for this layout (spaces count once).
 pub fn char_count(lay: &Layout) -> usize {
-    lay.words.iter().map(|w| w.text.chars().count() + 1).sum::<usize>().saturating_sub(1)
-}
-
-pub fn solid(c: Rgba) -> sk::Color {
-    color(c)
+    lay.words
+        .iter()
+        .map(|w| w.text.chars().count() + 1)
+        .sum::<usize>()
+        .saturating_sub(1)
 }
