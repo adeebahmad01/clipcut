@@ -8,6 +8,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- CI now fails on unformatted code or any Clippy warning. The workspace is
+  formatted once and every existing warning is fixed, with no behavior
+  changes; [CONTRIBUTING.md](CONTRIBUTING.md#checks) lists the commands
+  to run before pushing. (CC-012)
+
 - The README's "Free API keys" table now lists all seven services ClipCut
   takes a key for, including Unsplash, Tavily and Brave Search, with where
   to get each, what is used without it, when keys are asked for and how

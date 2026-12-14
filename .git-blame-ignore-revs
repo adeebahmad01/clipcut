@@ -1,0 +1,5 @@
+# Commits that only reformatted code or moved it, for `git blame --ignore-revs`.
+# Enable with: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: format the workspace with cargo fmt
+7eb70ad9f2fdab3f193d59fa38c8c78a560b0c41

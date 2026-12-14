@@ -26,6 +26,29 @@ cargo run -p clipcut -- --no-window
 Tests don't call Claude or the network. To try a full run you need Claude
 Code signed in.
 
+## Checks
+
+CI runs these on every pull request, and fails on any formatting
+difference or Clippy warning. Run them before you push:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --workspace --locked
+cargo test --workspace --locked
+```
+
+`cargo fmt --all` fixes the first. Clippy's suggestions apply themselves
+with `cargo clippy --fix --allow-dirty --workspace --all-targets`.
+
+Keep formatting separate from behaviour changes: a pull request that
+formats should do only that. To skip the one-time workspace formatting
+commit in `git blame`, run this once:
+
+```bash
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
+
 ## Working on the UI
 
 The UI lives in `crates/app/web/` as plain HTML, CSS and JavaScript, with
