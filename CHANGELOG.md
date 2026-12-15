@@ -25,7 +25,14 @@ follow [Semantic Versioning](https://semver.org/).
   result for a beat retries the same way.
 
 ### Added
-
+- ClipCut can be added to a phone's home screen (CC-026): the app serves an
+  installable web app manifest and icons, and opens in its own window clear
+  of the status bar. **Settings → Setup → Keep ClipCut on this phone** shows
+  what the current browser can do, with an **Install ClipCut** button when
+  the browser offers one. Over the default plain-HTTP Network URL it says
+  honestly that you get a shortcut (its own window on an iPhone, a browser
+  tab on Android) and how to get a full install with an HTTPS address. A
+  notice appears when the phone is offline or can't reach the computer.
 - Wait out Claude usage limits in the batch queue (CC-003): when Claude
   Code reports a usage or rate limit, the queue pauses automatically until
   the reset time parsed from the CLI's message (or backs off from 15 minutes,

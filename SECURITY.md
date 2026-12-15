@@ -15,6 +15,12 @@ Only the latest release gets fixes.
   can open it from your phone. Anyone who can reach the port can use it,
   read your projects and spend your API keys. On networks you don't trust,
   set `server.host = "127.0.0.1"` in `config.toml`.
+- **The phone is a client.** Adding ClipCut to a home screen stores an icon
+  and a shortcut to the address, nothing else: no project, key or script is
+  kept on the phone, and there is no service worker to cache them. The
+  manifest holds no token. Over plain HTTP on the LAN it is a shortcut with
+  the same lack of login as the page it opens; an HTTPS reverse proxy in
+  front of ClipCut is yours to run and trust, and should add authentication.
 - **API keys** are stored in `keys.json` with owner-only permissions
   (`0600`) and are never sent to the browser in full.
 - **Claude Code** runs in a fresh empty directory with tools, skills,

@@ -68,7 +68,7 @@ Let you shape the cut by hand in the browser, check it quickly before the final 
 - [ ] **CC-023 Fast preview render**: A low-resolution preview renders in a fraction of the time, so you can check the edit before the full render. ([prompt](ROADMAP-PROMPTS.md#cc-023-fast-preview-render))
 - [ ] **CC-024 GPU video encoding**: Encode with NVENC, VAAPI, Quick Sync or VideoToolbox when ffmpeg has them, falling back to x264. ([prompt](ROADMAP-PROMPTS.md#cc-024-gpu-video-encoding))
 - [ ] **CC-025 Render only new formats**: Adding an extra format renders just that one and keeps the videos that are already up to date. ([prompt](ROADMAP-PROMPTS.md#cc-025-render-only-new-formats))
-- [ ] **CC-026 Installable phone app**: Add ClipCut to your phone's home screen and it opens full screen with its own icon. ([prompt](ROADMAP-PROMPTS.md#cc-026-installable-phone-app))
+- [x] **CC-026 Installable phone app**: Add ClipCut to your phone's home screen and it opens full screen with its own icon. ([prompt](ROADMAP-PROMPTS.md#cc-026-installable-phone-app))
 - [ ] **CC-027 Accessibility pass**: Every page works with a keyboard and a screen reader, with visible focus, labelled controls and announced progress. ([prompt](ROADMAP-PROMPTS.md#cc-027-accessibility-pass))
 - [ ] **CC-028 Light and high-contrast themes**: The app follows your system's light or dark setting, offers a high-contrast mode, and lets you pick its accent color. ([prompt](ROADMAP-PROMPTS.md#cc-028-light-and-high-contrast-themes))
 - [ ] **CC-029 Saved video presets**: Save a format, length, voice, caption style and notes as a named preset and pick it for new videos and batches. ([prompt](ROADMAP-PROMPTS.md#cc-029-saved-video-presets))

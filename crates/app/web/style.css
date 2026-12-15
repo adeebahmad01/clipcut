@@ -82,6 +82,7 @@ button:disabled { cursor: not-allowed; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .err-text { color: var(--bad); }
 .warn-text { color: var(--warn); }
+.ok-text { color: var(--ok); }
 .danger-text { color: var(--bad) !important; }
 .row { display: flex; align-items: center; }
 .row.gap { gap: 8px; }
@@ -969,6 +970,23 @@ main.enter .page { animation: page-in 0.28s var(--ease); }
 .phone-qr img { flex: none; border-radius: 6px; background: #fff; }
 .phone-qr h2 { margin-bottom: 4px; }
 .phone-qr p { margin-bottom: 8px; }
+.install-help { padding: 16px; }
+.install-help h2 { margin-bottom: 6px; }
+.install-help > p { margin-bottom: 0; }
+.install-steps strong { display: block; margin-bottom: 6px; font-size: 14px; }
+.install-steps ol { margin: 0 0 8px 18px; color: var(--text-2); font-size: 13px; line-height: 1.5; }
+.install-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.server-away {
+  position: sticky; top: var(--topbar-h); z-index: 25;
+  padding: 10px 16px; text-align: center; font-size: 13px;
+  background: rgb(251 113 133 / 0.12); border-bottom: 1px solid rgb(251 113 133 / 0.35);
+  color: var(--text-2);
+}
+.server-away[hidden] { display: none; }
+/* Installed from a home screen: the status bar is ours, so keep clear of it. */
+html.standalone { --topbar-h: calc(52px + env(safe-area-inset-top)); }
+html.standalone .topbar { padding-top: env(safe-area-inset-top); height: auto; min-height: var(--topbar-h); }
+html.standalone .topbar-inner { height: 52px; }
 .foot-note { margin-top: 4px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .storage .warn-text { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .storage .warn-text .icon { width: 13px; height: 13px; flex: none; }
@@ -1307,6 +1325,9 @@ main.enter .page { animation: page-in 0.28s var(--ease); }
   .idea { line-height: 30px; }
   /* Scanning your own screen is no use on a phone. */
   .phone-qr { display: none; }
+  .install-help { padding: 14px 16px; }
+  /* The dot keeps its aria-label; the notice below the bar spells out trouble. */
+  .conn-label { display: none; }
 }
 
 @media (max-width: 480px) {

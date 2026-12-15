@@ -1,6 +1,7 @@
 # Using ClipCut
 
 - [Start the app](#start-the-app)
+- [Open on your phone](#open-on-your-phone)
 - [Make a video](#make-a-video)
 - [The stages](#the-stages)
 - [Reviewing and editing](#reviewing-and-editing)
@@ -42,6 +43,31 @@ The first start downloads yt-dlp and the voice model in the background.
 The setup banner at the top of the page shows progress and anything that
 still needs attention. **Settings → Setup** has the same checks as
 `clipcut doctor`, with a button for each install.
+
+## Open on your phone
+
+Scan the QR code under the Network URL (or the one in **Settings → Setup**)
+and ClipCut opens in the phone's browser. To keep it a tap away, use
+**Keep ClipCut on this phone** under that QR code: it says what your browser
+can do, because that depends on the address.
+
+| Address | What you get |
+|---|---|
+| `http://<LAN IP>:7878` (the default) | A **shortcut** on the home screen. Android's Chrome, Firefox and Samsung Internet only install web apps over HTTPS, so **Add to Home screen** opens ClipCut in a browser tab. Safari on an iPhone or iPad opens it in its own window with the ClipCut icon. |
+| An `https://` address you serve yourself | A **full install**: its own icon and window, no browser bars. Chrome shows an **Install ClipCut** button in Settings → Setup; other browsers have **Install app** in their menu. |
+
+To get the second row, put a reverse proxy you run in front of ClipCut
+(for example Caddy or nginx with a certificate you trust on your own
+domain) and open the `https://` address on the phone. Add that hostname to
+`server.allowed_hosts` in `config.toml` (ClipCut only answers to
+`localhost`, IP addresses and names you list), and have the proxy pass the
+request's Host header through unchanged. ClipCut does not open a tunnel to
+the internet for you.
+
+An installed ClipCut or a shortcut is only a window onto your computer: the
+computer must stay on, awake and on the same network. Nothing is saved on
+the phone, and if the computer can't be reached a notice says so while
+ClipCut keeps retrying.
 
 ## Make a video
 

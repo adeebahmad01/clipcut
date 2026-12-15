@@ -32,6 +32,7 @@ owner-only; manage them in **Settings → YouTube** (see
 host = "0.0.0.0"
 port = 7878
 open_window = true
+allowed_hosts = []
 
 [llm]
 provider = "claude"
@@ -94,6 +95,7 @@ max_gb = 5
 | `host` | `"0.0.0.0"` | Address to listen on. `0.0.0.0` makes the app reachable from other devices on your network; `127.0.0.1` keeps it on this machine |
 | `port` | `7878` | Port for the web app |
 | `open_window` | `true` | Open the app in a Chromium window on start |
+| `allowed_hosts` | `[]` | Extra hostnames that may reach the app, for a reverse proxy you run in front of ClipCut, e.g. `["clipcut.home.example"]`. A name without a port matches on any port; a reverse proxy decides that, not ClipCut |
 
 ClipCut has no login. On a shared or public network, set
 `host = "127.0.0.1"`.
