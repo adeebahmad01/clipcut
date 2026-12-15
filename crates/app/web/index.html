@@ -5,8 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0a0a0b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="ClipCut">
   <title>ClipCut</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c8ff3e'/%3E%3Cpath d='M12 9.5v13l10.5-6.5z' fill='%230a0a0b'/%3E%3C/svg%3E">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -40,6 +45,7 @@
     </div>
   </header>
   <div class="banner" id="banner" role="region" aria-label="Setup notice" hidden></div>
+  <div class="server-away" id="server-away" role="status" hidden><span></span></div>
   <main id="app" tabindex="-1">
     <noscript><p style="padding:2rem">ClipCut needs JavaScript.</p></noscript>
   </main>

@@ -194,6 +194,16 @@ Check that `server.host` is `0.0.0.0`, that both devices are on the same
 network, and that your firewall allows the port (default 7878). On Fedora:
 `sudo firewall-cmd --add-port=7878/tcp`.
 
+**There is no Install button, or Add to Home screen opens a browser tab.**
+Browsers only install web apps over HTTPS. On the default `http://` Network
+URL you get a shortcut; on an iPhone it still opens in its own window. See
+[Open on your phone](Usage.md#open-on-your-phone).
+
+**The phone says it can't reach the computer.**
+ClipCut runs on the computer, not the phone. Check it is still running
+(`clipcut` in a terminal), that both are on the same Wi-Fi, and that its
+address hasn't changed; scan the QR code again if it has.
+
 **"Address already in use".**
 Another program (or another ClipCut) uses the port. Start with
 `clipcut --port 7879`.

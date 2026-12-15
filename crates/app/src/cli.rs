@@ -2883,6 +2883,7 @@ pub const CONFIG_KEYS: OneOf<String> = OneOf::hint(&[
     "server.host",
     "server.port",
     "server.open_window",
+    "server.allowed_hosts",
     "llm",
     "llm.provider",
     "llm.model",

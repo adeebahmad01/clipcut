@@ -44,6 +44,10 @@ pub struct ServerConfig {
     pub port: u16,
     /// Open the UI in a Chromium `--app` window on start.
     pub open_window: bool,
+    /// Extra hostnames that may reach the app, such as the name an HTTPS
+    /// reverse proxy in front of ClipCut serves. Without one, only
+    /// `localhost`, IP addresses and `host` are accepted.
+    pub allowed_hosts: Vec<String>,
 }
 
 impl Default for ServerConfig {
@@ -52,6 +56,7 @@ impl Default for ServerConfig {
             host: "0.0.0.0".into(),
             port: 7878,
             open_window: true,
+            allowed_hosts: Vec::new(),
         }
     }
 }

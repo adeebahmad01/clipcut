@@ -13,6 +13,61 @@
 // Layout of this file: utilities -> icons -> API + store -> live events ->
 // shared widgets -> views (home, project, settings) -> router/boot.
 
+// ------------------------------------------------------- installed app --
+// ClipCut can be added to a phone's home screen. Whether that gives a real
+// installed app or a plain shortcut depends on the browser and on the page
+// being served over HTTPS, so the help below is detected, never assumed.
+// Nothing here stores project data offline: an installed app still talks to
+// the computer running ClipCut for everything.
+const install = { event: null, asked: false, result: null };
+
+/** How this page is running and what installation it can offer. */
+function installContext() {
+  const standalone = navigator.standalone === true
+    || ['standalone', 'fullscreen', 'minimal-ui'].some((m) => matchMedia(`(display-mode: ${m})`).matches);
+  const ua = navigator.userAgent;
+  const ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const firefox = /firefox|fxios/i.test(ua);
+  const safari = ios && !/crios|fxios|edgios|opt/i.test(ua);
+  return {
+    standalone,
+    secure: window.isSecureContext,
+    browser: safari ? 'safari' : ios ? 'ios' : firefox ? 'firefox' : 'chromium',
+    canPrompt: !!install.event && !standalone,
+  };
+}
+
+async function promptInstall() {
+  const prompt = install.event;
+  if (!prompt) return;
+  install.event = null;
+  install.asked = true;
+  update();
+  try {
+    prompt.prompt();
+    install.result = await prompt.userChoice;
+  } catch {
+    install.result = { outcome: 'unknown' };
+  }
+  update();
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  // Hold the browser's own mini-infobar and offer it on the Setup page instead.
+  e.preventDefault();
+  install.event = e;
+  install.result = null;
+  update();
+});
+window.addEventListener('appinstalled', () => {
+  install.event = null;
+  install.asked = false;
+  install.result = { outcome: 'installed' };
+  update();
+});
+for (const kind of ['online', 'offline']) window.addEventListener(kind, update);
+if (installContext().standalone) document.documentElement.classList.add('standalone');
+
 // ------------------------------------------------------------- utilities --
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -941,9 +996,17 @@ function renderChrome() {
   qc.closest('a').setAttribute('aria-label', pending ? `Queue, ${pending} to make` : 'Queue');
   const conn = $('#conn');
   conn.dataset.state = state.sse;
-  conn.title = state.sse === 'up' ? 'Live updates connected' : state.sse === 'down' ? 'Reconnecting to live updates…' : 'Connecting…';
-  $('#conn-label').textContent = state.sse === 'down' ? 'Reconnecting…' : state.sse === 'up' ? 'Live' : 'Connecting…';
+  const offline = navigator.onLine === false;
+  conn.title = offline
+    ? 'This device is offline. The computer running ClipCut must be on the same network.'
+    : state.sse === 'up' ? 'Live updates connected' : state.sse === 'down' ? 'Cannot reach the computer running ClipCut. Retrying…' : 'Connecting…';
+  $('#conn-label').textContent = offline ? 'Offline' : state.sse === 'down' ? 'Reconnecting…' : state.sse === 'up' ? 'Live' : 'Connecting…';
   conn.setAttribute('aria-label', conn.title);
+  const away = $('#server-away');
+  away.hidden = !(offline || state.sse === 'down');
+  $('span', away).textContent = offline
+    ? 'This device is offline. ClipCut runs on your computer, which has to be on the same Wi-Fi.'
+    : 'Cannot reach the computer running ClipCut. Check that it is still running and on the same network; ClipCut keeps retrying.';
 
   const banner = $('#banner');
   const s = state.status;
@@ -2726,7 +2789,7 @@ function SettingsView(initialTab) {
   function renderSetup(pane) {
     const s = state.status;
     const su = state.setup;
-    patch(pane, JSON.stringify([s, state.statusError, su.running, su.log.length, su.progress, su.uncertain, state.sse]), () => {
+    patch(pane, JSON.stringify([s, state.statusError, su.running, su.log.length, su.progress, su.uncertain, state.sse, install.event, install.asked, install.result]), () => {
       if (state.statusError && !s) return errorState(state.statusError, refreshStatus);
       if (!s) return h('div', { class: 'loading-page' }, spinner('lg'), 'Checking your system…');
       const failing = s.checks.filter((c) => !c.ok);
@@ -2796,9 +2859,51 @@ function SettingsView(initialTab) {
           h('div', null, h('h2', null, 'Open on your phone'),
             h('p', { class: 'muted' }, 'Scan this with the camera of a phone on the same Wi-Fi to open ClipCut there.'),
             h('a', { class: 'link', href: s.network_url }, s.network_url))) : null,
+        installHelp(),
         h('p', { class: 'muted sm foot-note' }, `ClipCut ${s.version} · data in `, h('code', null, s.home)),
       ];
     });
+  }
+
+  /** What "add to the home screen" does here, for this browser and address. */
+  function installHelp() {
+    const ctx = installContext();
+    const steps = (title, ...lines) => h('div', { class: 'install-steps' },
+      h('strong', null, title),
+      h('ol', null, lines.map((line) => h('li', null, line))));
+    const outcome = install.result?.outcome;
+    let body;
+    let note = null;
+    if (ctx.standalone) {
+      body = h('p', { class: 'muted' }, 'ClipCut is running as an installed app from this device\'s home screen.');
+    } else if (ctx.browser === 'safari') {
+      // Safari's home-screen item opens in its own window over HTTP or HTTPS.
+      body = steps('Add to your Home Screen (iPhone or iPad)',
+        'Open this address in Safari and tap the Share button, then choose Add to Home Screen.');
+    } else if (ctx.canPrompt) {
+      body = h('div', { class: 'install-actions' },
+        h('button', { class: 'btn primary', onclick: promptInstall }, icon('download'), 'Install ClipCut'),
+        h('p', { class: 'muted' }, 'Adds ClipCut to this device with its own icon and window.'));
+      if (install.asked && install.result?.outcome === 'dismissed') {
+        note = h('p', { class: 'muted sm' }, 'You closed the install prompt. Install it from the browser menu instead: Add to Home screen or Install app.');
+      }
+    } else if (ctx.secure) {
+      body = steps('Add to your Home Screen',
+        'Open the browser menu and choose Install app or Add to Home screen.');
+    } else if (install.asked && outcome === 'accepted') {
+      body = h('p', { class: 'ok-text' }, 'Installing. Look for ClipCut on your home screen in a moment.');
+    } else {
+      // Plain HTTP on the LAN: no browser offers a real install, and saying
+      // so beats a button that cannot work.
+      body = steps('Add a shortcut to your Home Screen',
+        'Open this address in the browser and choose Add to Home screen from its menu (⋮ on Android, … on an iPhone).');
+      note = h('p', { class: 'muted sm' }, 'This address is plain HTTP, which browsers treat as a shortcut rather than an installable app: on Android it opens in a browser tab, on an iPhone in its own window. For a full install, serve the same app over HTTPS from an address you trust (see the Usage guide, "Open on your phone").');
+    }
+    return h('div', { class: 'install-help' },
+      h('h2', null, 'Keep ClipCut on this phone'),
+      body,
+      note,
+      outcome === 'installed' && !ctx.standalone ? h('p', { class: 'ok-text sm' }, 'Installed. ClipCut is on this device\'s home screen.') : null);
   }
 
   // ---- storage

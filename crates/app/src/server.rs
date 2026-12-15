@@ -137,10 +137,25 @@ async fn same_origin_mutations(
         .and_then(|host| host.parse::<axum::http::uri::Authority>().ok())
         .is_some_and(|host| {
             let name = host.host().trim_start_matches('[').trim_end_matches(']');
+            // A name listed in `allowed_hosts` may carry its own port (the one
+            // the reverse proxy listens on); without one, any port is fine,
+            // since the proxy decides that, not ClipCut.
+            let allowed = state.config().server.allowed_hosts;
+            let listed = allowed.iter().find(|entry| {
+                let entry = entry.trim();
+                match entry.rsplit_once(':') {
+                    Some((h, p)) if p.parse::<u16>().is_ok() => {
+                        h.eq_ignore_ascii_case(name) && host.port_u16() == p.parse().ok()
+                    }
+                    _ => entry.eq_ignore_ascii_case(name),
+                }
+            });
+            let on_bound_port = host.port_u16().unwrap_or(80) == state.bound_port();
             (name.eq_ignore_ascii_case("localhost")
                 || name.parse::<std::net::IpAddr>().is_ok()
                 || name.eq_ignore_ascii_case(&state.config().server.host))
-                && host.port_u16().unwrap_or(80) == state.bound_port()
+                && on_bound_port
+                || listed.is_some()
         });
     if !host_allowed {
         return (
@@ -1945,15 +1960,21 @@ async fn static_file(uri: Uri) -> Response {
         }
         None => return (StatusCode::NOT_FOUND, "not found").into_response(),
     };
-    let mime = mime_guess::from_path(name).first_or_octet_stream();
-    let cache = if name == "index.html" {
+    let guessed = mime_guess::from_path(name).first_or_octet_stream();
+    // The MIME type browsers require for an installable web app.
+    let mime = if name.ends_with(".webmanifest") {
+        "application/manifest+json"
+    } else {
+        guessed.as_ref()
+    };
+    let cache = if name == "index.html" || name.ends_with(".webmanifest") {
         "no-cache"
     } else {
         "public, max-age=300"
     };
     (
         [
-            (header::CONTENT_TYPE, mime.as_ref().to_string()),
+            (header::CONTENT_TYPE, mime.to_string()),
             (header::CACHE_CONTROL, cache.to_string()),
         ],
         file.data.into_owned(),
@@ -1999,6 +2020,71 @@ mod tests {
             s,
             vec!["Wait.", "Is that real?!", "Yes…", "it is \"real.\"", "Done"]
         );
+    }
+
+    #[tokio::test]
+    async fn serves_installable_app_manifest_and_icons() {
+        let state = TestHome::new().state();
+        let response = call(
+            &state,
+            "GET",
+            "/manifest.webmanifest",
+            serde_json::Value::Null,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/manifest+json"
+        );
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-cache"
+        );
+        let manifest = response_json(response).await;
+        assert_eq!(manifest["start_url"], "/");
+        assert_eq!(manifest["scope"], "/");
+        assert_eq!(manifest["display"], "standalone");
+        // Nothing in the manifest may point off this device or carry a secret.
+        let text = manifest.to_string();
+        assert!(!text.contains("http"), "{text}");
+        assert!(!text.contains("token"), "{text}");
+        let icons = manifest["icons"].as_array().unwrap();
+        assert_eq!(icons.len(), 3);
+        assert!(icons.iter().any(|i| i["purpose"] == "maskable"));
+
+        for path in [
+            "/icons/icon-192.png",
+            "/icons/icon-512.png",
+            "/icons/icon-maskable-512.png",
+            "/icons/apple-touch-icon.png",
+        ] {
+            let response = call(&state, "GET", path, serde_json::Value::Null).await;
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            assert_eq!(
+                response.headers().get(header::CONTENT_TYPE).unwrap(),
+                "image/png",
+                "{path}"
+            );
+            let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            assert!(bytes.starts_with(b"\x89PNG"), "{path}");
+        }
+
+        let response = call(&state, "GET", "/icons/nope.png", serde_json::Value::Null).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let response = call(&state, "GET", "/", serde_json::Value::Null).await;
+        let html = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let html = String::from_utf8(html.to_vec()).unwrap();
+        assert!(html.contains(r#"<link rel="manifest" href="/manifest.webmanifest">"#));
+        assert!(
+            html.contains(r#"<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">"#)
+        );
+        assert!(html.contains(r#"<meta name="apple-mobile-web-app-capable" content="yes">"#));
     }
 
     #[test]
@@ -2126,6 +2212,56 @@ mod tests {
         );
         let response = router(state.clone()).oneshot(req).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn allowed_hosts_let_a_reverse_proxy_name_through() {
+        let home = TestHome::new();
+        let state = home.state();
+        let mut config = state.config();
+        config.server.allowed_hosts = vec!["clipcut.home.example".into(), "proxy.lan:8443".into()];
+        state.set_config(config).unwrap();
+
+        let get = |host: &'static str, origin: Option<&'static str>| {
+            let body = serde_json::to_value(state.config()).unwrap();
+            let mut req = request("PUT", "/api/config", body);
+            req.headers_mut()
+                .insert(header::HOST, HeaderValue::from_static(host));
+            if let Some(origin) = origin {
+                req.headers_mut()
+                    .insert(header::ORIGIN, HeaderValue::from_static(origin));
+            }
+            req
+        };
+        for host in [
+            "clipcut.home.example",
+            "clipcut.home.example:443",
+            "proxy.lan:8443",
+        ] {
+            let response = router(state.clone())
+                .oneshot(get(host, None))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{host}");
+        }
+        for host in [
+            "proxy.lan",
+            "clipcut.home.example.evil.test",
+            "evil.example",
+        ] {
+            let response = router(state.clone())
+                .oneshot(get(host, None))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{host}");
+        }
+        // A write from the proxied name is same-origin; from elsewhere it is not.
+        let req = get("clipcut.home.example", Some("https://clipcut.home.example"));
+        let response = router(state.clone()).oneshot(req).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let req = get("clipcut.home.example", Some("https://evil.example"));
+        let response = router(state.clone()).oneshot(req).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
