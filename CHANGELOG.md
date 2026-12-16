@@ -67,6 +67,11 @@ follow [Semantic Versioning](https://semver.org/).
   remove. A cleaned project keeps its beats and voiceover, so
   `clipcut render` makes the video again. Running projects are skipped, and
   keys, settings, the queue, voice models and music are never touched.
+- Wikipedia lead photos: when an image beat's search terms name a person,
+  place or thing with a Wikipedia article, its lead photo is offered first
+  as "… (Wikipedia lead image)", but only when the file is on Wikimedia
+  Commons with a free license. Research also gets the article's lead
+  section as one labeled source for Claude to weigh.
 - Search and filter projects on the home page: a search box matches topics
   and titles as you type (ignoring case and accents), chips filter by
   status, format and kind, and a menu sorts by newest, oldest, recently

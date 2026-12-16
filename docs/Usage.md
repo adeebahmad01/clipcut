@@ -111,11 +111,11 @@ survive a reload and you can bookmark them.
 
 | Stage | What happens |
 |---|---|
-| Research | Searches the web (SearXNG or DuckDuckGo) and has Claude write a short fact sheet with sources |
+| Research | Searches the web (SearXNG or DuckDuckGo) and, when the topic names a Wikipedia article, adds its lead section as a labeled starting point, then has Claude write a short fact sheet with sources |
 | Hook | Writes several opening lines and asks you to pick one |
 | Script | Writes the narration, then runs the unslop pass if it is installed |
 | Beat sheet | Splits the script into 1–3 second beats and decides what each beat shows: a YouTube moment, an article screenshot, a meme, a GIF, an icon or stock footage |
-| Visuals | Finds and downloads everything: searches YouTube and cuts the exact moment, screenshots and highlights articles, captions meme templates |
+| Visuals | Finds and downloads everything: searches YouTube and cuts the exact moment, screenshots and highlights articles, captions meme templates, and offers a Wikipedia article's lead photo when the beat is about that subject |
 | Voiceover | Speaks the script with Kokoro and times each word for the captions |
 | Render | Composites every beat with its animation, captions, sound effect and music, then encodes with x264 |
 

@@ -605,12 +605,18 @@ async fn run_stage(
 /// Search excerpts are evidence to assess, not facts automatically certified by us.
 async fn research_sources(svc: &Services, topic: &str) -> anyhow::Result<Vec<SourceRef>> {
     let search = async {
-        let (news, general) = tokio::join!(
+        let (news, general, wiki) = tokio::join!(
             svc.sources.web_search(topic, SearchCategory::News, 8),
             svc.sources.web_search(topic, SearchCategory::General, 8),
+            svc.sources.wikipedia_summary(topic),
         );
         let mut errors = Vec::new();
         let mut hits = Vec::new();
+        // The encyclopedia summary leads only as a labeled starting point; it
+        // is one more evidence record for the model to weigh, not a fact.
+        if let Some(hit) = wiki {
+            hits.push(hit);
+        }
         for result in [news, general] {
             match result {
                 Ok(found) => hits.extend(found),
