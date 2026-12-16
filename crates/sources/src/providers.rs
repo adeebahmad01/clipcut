@@ -931,6 +931,11 @@ fn commons_candidates(v: &Value, video: bool, limit: usize) -> Vec<Candidate> {
     out
 }
 
+/// The first usable Commons image in an `imageinfo` answer (see `wikipedia.rs`).
+pub(crate) fn commons_first_image(v: &Value) -> Option<Candidate> {
+    commons_candidates(v, false, 1).into_iter().next()
+}
+
 fn openverse_candidates(v: &Value, limit: usize) -> Vec<Candidate> {
     v["results"].as_array().into_iter().flatten().filter_map(|r| {
         let (url, page) = (r["url"].as_str().filter(|u| http_url(u))?,

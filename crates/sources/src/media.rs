@@ -607,6 +607,20 @@ pub(crate) fn credit_for(c: &Candidate) -> String {
             }
             format!("Wikimedia Commons: {} ({})", parts.join(", "), c.page_url)
         }
+        "wikipedia" => {
+            let mut parts = vec![format!(
+                "{} — lead image of \"{}\"",
+                s("file_title"),
+                s("article_title")
+            )];
+            for k in ["artist", "license"] {
+                let v = s(k);
+                if !v.is_empty() {
+                    parts.push(v);
+                }
+            }
+            format!("Wikipedia: {} ({})", parts.join(", "), c.page_url)
+        }
         "openverse" => {
             let mut parts = vec![c.title.clone()];
             for k in ["creator", "license"] {

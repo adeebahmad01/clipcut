@@ -27,6 +27,7 @@ mod search;
 pub mod setup;
 mod svg;
 mod util;
+mod wikipedia;
 mod youtube;
 
 pub use article::shutdown_browser;

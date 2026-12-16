@@ -331,6 +331,11 @@ impl Sources {
                     |s, q, keyed| {
                         let mut v: Vec<ProviderFut> = Vec::new();
                         if !keyed {
+                            let q0 = q.clone();
+                            v.push(boxed(
+                                "wikipedia",
+                                async move { s.wikipedia_images(&q0).await },
+                            ));
                             let q1 = q.clone();
                             v.push(boxed("web images", async move {
                                 s.web_images(&q1, limit).await

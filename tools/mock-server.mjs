@@ -113,7 +113,7 @@ async function sourceMock(req, res, url) {
     q = req.headers['content-type']?.includes('application/json')
       ? JSON.parse(text || '{}').query || '' : new URLSearchParams(text).get('q') || '';
   }
-  if (service === 'tenor-web') q = p;
+  if (service === 'tenor-web' || (service === 'wikipedia' && !q)) q = p;
   const has = (scenario) => q.toLowerCase().includes(`mock-${scenario}`);
   const keyed = ['brave', 'tavily', 'giphy', 'tenor', 'pexels', 'pixabay', 'unsplash'].includes(service);
   if (keyed) {
@@ -171,12 +171,39 @@ async function sourceMock(req, res, url) {
         derivatives: [{ type: 'video/mp4', src: video, width: 320, height: 480 }],
       }],
     });
+    // One file by title (Wikipedia lead image check). `mock-fairuse` is a file
+    // that is not on Commons, like a non-free upload local to Wikipedia.
+    const titles = url.searchParams.get('titles') || '';
+    if (titles) {
+      if (titles.includes('mock-fairuse')) return json(res, 200, { query: { pages: [{ title: titles, missing: true }] } });
+      return json(res, 200, { query: { pages: [page(0, titles.includes('mock-nc') ? 'CC BY-NC 4.0' : 'CC BY-SA 4.0',
+        'https://creativecommons.org/licenses/by-sa/4.0/')] } });
+    }
     return json(res, 200, { query: { pages: empty ? [] : [
       page(0, 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'),
       page(1, 'CC BY-NC 4.0', 'https://creativecommons.org/licenses/by-nc/4.0/'),
       page(2, 'Unknown', ''), page(3, 'CC BY 4.0', 'https://evil.invalid/licenses/by/4.0/'),
     ] } });
   }
+  // Wikipedia: `GET /api/rest_v1/page/summary/<title>` and the title search
+  // fallback. `mock-disambig` is a disambiguation page, `mock-missing` names
+  // no article, `mock-nofairuse` has a lead image that is not on Commons.
+  if (service === 'wikipedia' && p.startsWith('/api/rest_v1/page/summary/')) {
+    const title = decodeURIComponent(p.slice('/api/rest_v1/page/summary/'.length));
+    if (title.includes('mock-missing')) return err(res, 404, 'no such fixture article');
+    const type = title.includes('mock-disambig') ? 'disambiguation' : 'standard';
+    return json(res, 200, {
+      type, title: title.includes('mock-disambig') ? 'Coffee (disambiguation)' : 'Coffee bean',
+      pageid: 1, lang: 'en', revision: '123456',
+      extract: 'A coffee bean is the seed of the Coffea plant and the source of coffee. Synthetic fixture text, not live research.',
+      description: 'seed of the Coffea plant',
+      pageimage: title.includes('mock-nofairuse') ? 'Coffee bean mock-fairuse.jpg' : 'Coffee bean.jpg',
+      content_urls: { desktop: { page: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/_/g, ' '))}` } },
+    });
+  }
+  if (p === '/wikipedia/w/api.php') return json(res, 200, { query: { search: empty ? [] : [
+    { title: 'Coffee bean', ns: 0 }, { title: 'User:Coffee', ns: 2 },
+  ] } });
   if (p === '/openverse/v1/images/') return json(res, 200, { results: empty ? [] : ['by', 'by-nc', 'by-nd', 'unknown'].map((license, i) => ({
     title: `Openverse synthetic fixture ${i}`, url: `${image}?openverse=${i}`, thumbnail: image,
     foreign_landing_url: `${article}?openverse=${i}`, width: 640, height: 960,

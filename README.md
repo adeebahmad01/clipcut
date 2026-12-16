@@ -150,7 +150,8 @@ spent when they come up short:
 - **GIFs** search Tenor's public pages and image search before GIPHY and
   Tenor.
 - **Photos** search web images, Wikimedia and Openverse before Pexels and
-  Unsplash.
+  Unsplash. When the search terms name a Wikipedia article, its lead photo
+  is offered first if it is a freely licensed Commons file.
 - **Stock video** starts with Wikimedia Commons, then Pexels and Pixabay,
   and keeps Commons ahead of the commercial services. Stock is only used
   when nothing else fits a beat.
@@ -162,7 +163,7 @@ keyless searches for a beat's queries run before any keyed one.
 the page it came from. Pexels, Pixabay and Unsplash lines include the
 photographer, and Pexels and Unsplash require that credit under their
 licenses, so keep the file with the video. Results from Wikimedia and
-Openverse carry their own license; ClipCut marks anything it cannot read a
+Openverse (including Wikipedia lead photos) carry their own license; ClipCut marks anything it cannot read a
 permissive license for as needing review before you use it.
 
 **Where keys live.** In `keys.json` in ClipCut's data directory, readable

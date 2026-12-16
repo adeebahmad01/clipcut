@@ -29,6 +29,9 @@ project after each one, so any stage can be re-run from the UI or with
 1. **Research.** `sources::search` queries SearXNG, or DuckDuckGo if that
    fails. The pages are fetched and cleaned by ClipCut, then passed to
    Claude, which writes a fact sheet that cites them.
+   When the topic names a single Wikipedia article, `sources::wikipedia_summary`
+   adds its lead section as one more evidence record, labeled as a tertiary
+   source; the model weighs it with the search results.
 2. **Hooks.** Claude writes several opening lines.
 3. **Script.** Claude writes the narration from the fact sheet and chosen
    hook. If the unslop skill is installed, a second call rewrites it and
@@ -43,7 +46,10 @@ project after each one, so any stage can be re-run from the UI or with
    highlight the matching sentence and screenshot it. Every asset gets a
    `.source.json` recording where it came from. A download that fails on
    the network (`sources::is_transient`: timeouts, dropped connections,
-   HTTP 429/5xx, yt-dlp's network errors) is fetched again after about 1 s
+   For an image beat whose query names a Wikipedia article, the REST
+summary's lead image is offered first, but only if the file lives on
+Wikimedia Commons with a permissive declared license (`sources::wikipedia`).
+HTTP 429/5xx, yt-dlp's network errors) is fetched again after about 1 s
    and then 3 s, within 20 s of retries per beat, before the next candidate
    and then the next kind is tried.
 6. **Voice.** `tts` normalizes the text, turns it into phonemes with
