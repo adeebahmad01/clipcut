@@ -6,6 +6,15 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The mock server (`tools/mock-server.mjs`) now fakes the Queue page, clip
+  mode, topic ideas and YouTube publishing, plus square renders and
+  `extra_formats`, so every page can be worked on without the backend. A
+  smoke test (`tools/mock-smoke.mjs`) checks the routes in CI, and
+  [CONTRIBUTING.md](CONTRIBUTING.md#working-on-the-ui) lists the `MOCK_*`
+  flags.
+
 ### Changed
 
 - CI now fails on unformatted code or any Clippy warning. The workspace is
