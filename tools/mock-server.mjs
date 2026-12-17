@@ -6,6 +6,22 @@
 // Serves crates/app/web/ at / and a fake, in-memory implementation of
 // docs/API.md under /api. Placeholder media is generated once with ffmpeg in
 // /tmp/clipcut-mock/. One project runs a fake pipeline that emits SSE.
+//
+// Environment variables (all optional):
+//
+//   MOCK_IDEAS_FAIL=1      GET /api/ideas answers 502, as when Trends and
+//                          the search are both unreachable.
+//   MOCK_YT_CONNECTED=1    Start with a fake YouTube channel connected, so
+//                          the Publish panel and publish options are usable.
+//   MOCK_YT_QUOTA=1        Every upload fails with YouTube's daily-quota
+//                          error (502).
+//   MOCK_PODMAN=1          Setup target searxng succeeds instead of
+//                          reporting that podman is missing.
+//   CLIPCUT_MOCK_SOURCES_ONLY=1Skip the UI demo media and start-up project, and
+//                          serve only the /sources-mock fixtures.
+//
+// A queue item whose topic contains "fail" fails at the voice stage, so
+// Retry can be tried without waiting for a real error.
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -51,8 +67,11 @@ function makeMedia() {
     '-t', '20', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-c:a', 'aac', '-shortest', '-movflags', '+faststart']);
   ffmpeg('final-h.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=960x540:r=25', '-f', 'lavfi', '-i', 'sine=f=260:d=12',
     '-t', '12', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-c:a', 'aac', '-shortest', '-movflags', '+faststart']);
+  ffmpeg('final-sq.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=540x540:r=25', '-f', 'lavfi', '-i', 'sine=f=300:d=8',
+    '-t', '8', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-c:a', 'aac', '-shortest', '-movflags', '+faststart']);
   ffmpeg('thumb.png', ['-ss', '1', '-i', path.join(MEDIA, 'final.mp4'), '-frames:v', '1']);
   ffmpeg('thumb-h.png', ['-ss', '1', '-i', path.join(MEDIA, 'final-h.mp4'), '-frames:v', '1']);
+  ffmpeg('thumb.jpg', ['-ss', '1', '-i', path.join(MEDIA, 'final.mp4'), '-frames:v', '1', '-vf', 'scale=1280:720', '-q:v', '4']);
   ffmpeg('voice.wav', ['-f', 'lavfi', '-i', 'sine=f=180:d=20:sample_rate=24000', '-af', 'volume=0.2']);
   ffmpeg('preview.wav', ['-f', 'lavfi', '-i', 'sine=f=330:d=1.2:sample_rate=24000', '-af', 'volume=0.3']);
 }
@@ -423,24 +442,39 @@ function voiceTrack(bs) {
   return { path: 'voice/voice.wav', duration_s: dur, sample_rate: 24000, engine: 'kokoro', voice: 'am_michael', words, sentences: [] };
 }
 
+const FORMATS = { vertical: [1080, 1920], horizontal: [1920, 1080], square: [1080, 1080] };
+const PRESETS = ['pop', 'hormozi', 'mrbeast', 'minimal', 'karaoke'];
+const finalMedia = { vertical: 'final.mp4', horizontal: 'final-h.mp4', square: 'final-sq.mp4' };
+const isFormat = (f) => Object.hasOwn(FORMATS, f);
+
 function renderOut(p) {
-  const v = p.format === 'vertical';
+  const [w, h] = FORMATS[p.format] || FORMATS.vertical;
+  const variants = (p.extra_formats || []).filter((f) => f !== p.format && isFormat(f))
+    .map((f) => ({ format: f, path: `render/final-${f}.mp4`, width: FORMATS[f][0], height: FORMATS[f][1] }));
   return { path: 'render/final.mp4', credits_path: 'render/credits.txt', duration_s: p.voice_track?.duration_s || 20,
-    width: v ? 1080 : 1920, height: v ? 1920 : 1080, rendered_at: now() };
+    width: w, height: h, rendered_at: now(), variants,
+    subtitles: { srt: 'render/captions.srt', vtt: 'render/captions.vtt' }, thumbnail_jpg: 'render/thumb.jpg' };
 }
 
 function baseProject(id, topic, extra = {}) {
   return {
     id, created_at: ago(120), updated_at: ago(60), topic, notes: '', format: 'vertical', target_seconds: 45,
     voice: null, autopilot: true, stages: freshStages(), research: null, hooks: [], chosen_hook: null,
-    script: null, beats: [], voice_track: null, render: null, ...extra,
+    script: null, beats: [], voice_track: null, render: null, caption_preset: null, extra_formats: [],
+    published: [], kind: 'story', clip: null, ...extra,
   };
+}
+
+function newId() {
+  const d = new Date();
+  return `${d.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}-${Math.random().toString(16).slice(2, 8)}`;
 }
 
 function seed() {
   const projects = new Map();
   const done = baseProject('20261008-091200-a1b2c3', 'Why coffee is technically a fruit', {
     created_at: ago(300), updated_at: ago(240), notes: 'Keep it playful. Mention cascara.',
+    extra_formats: ['square'],
     stages: doneStages(), research: research('Coffee'), hooks: hooks(), chosen_hook: 0, script: script('Your coffee is a fruit'),
   });
   done.beats = beats();
@@ -633,21 +667,33 @@ async function runStage(p, stage, task) {
   return true;
 }
 
-async function run(p, from, only) {
+// Runs the pipeline from the first unfinished stage. `onDone(outcome)` gets
+// 'done', 'failed' or 'cancelled' once the project is no longer running.
+async function run(p, from, only, onDone) {
   if (tasks.has(p.id)) return;
-  let start = from ?? STAGES.find((s) => stageOf(p, s).status !== 'done');
+  let start = from ?? STAGES.find((s) => !['done', 'skipped'].includes(stageOf(p, s).status));
   if (!start) return;
   resetFrom(p, start);
   const task = { cancelled: false };
   tasks.set(p.id, task);
   touch(p);
+  let outcome = 'done';
   try {
     for (let i = STAGES.indexOf(start); i < STAGES.length; i++) {
       const stage = STAGES[i];
+      if (stage === 'voice' && /\bfail\b/i.test(p.topic)) {
+        const st = stageOf(p, stage);
+        const error = 'kokoro: model file kokoro-v1.0.onnx not found (run setup → kokoro)';
+        Object.assign(st, { status: 'failed', error, message: 'Kokoro failed' });
+        progress(p.id, stage, error, { level: 'error' });
+        outcome = 'failed';
+        break;
+      }
       if (!(await runStage(p, stage, task))) {
         const st = stageOf(p, stage);
         Object.assign(st, { status: 'failed', error: 'Cancelled', message: 'Cancelled' });
         progress(p.id, stage, 'Cancelled by user', { level: 'warn' });
+        outcome = 'cancelled';
         break;
       }
       if (only) break;
@@ -660,6 +706,338 @@ async function run(p, from, only) {
     tasks.delete(p.id);
     touch(p);
   }
+  if (onDone) await onDone(outcome);
+}
+
+// ----------------------------------------------------- queue and publishing -
+
+const queue = { items: [], paused: false };
+let queueSlot = null; // id of the item whose project the queue is making now
+const uploading = new Set(); // project ids mid-upload
+
+const QUOTA_ERROR = "YouTube's daily API quota is used up (each upload costs 1,600 of the free 10,000 daily units, "
+  + 'about 6 uploads a day). It resets at midnight Pacific time.';
+const OPTIONS = ['format', 'target_seconds', 'voice', 'caption_preset', 'extra_formats', 'publish'];
+const queueView = () => ({ items: queue.items, paused: queue.paused });
+const queueChanged = () => send('queue', queueView());
+const isClip = (p) => p.kind === 'clip';
+const CLIP_EDIT_ERROR = "a clip's words come from its source video";
+
+function queueItem(topic, { notes = '', project_id = null, added_at = now(), ...options } = {}) {
+  const item = {
+    id: `q-${Math.random().toString(16).slice(2, 10)}`, topic, notes, project_id, status: 'waiting', error: null,
+    added_at, started_at: null, finished_at: null, video_url: null,
+  };
+  for (const k of OPTIONS) item[k] = k === 'extra_formats' ? [...(options[k] || [])] : options[k] || null;
+  return item;
+}
+
+// With `publish_every_minutes`, item N is released N x that long after the first.
+function spaceReleases(items, minutes) {
+  if (!minutes) return;
+  const first = items.find((i) => i.publish);
+  if (!first) return;
+  const base = first.publish.publish_at ? Date.parse(first.publish.publish_at) : Date.now();
+  let n = 0;
+  for (const item of items) {
+    if (!item.publish) continue;
+    if (n > 0) item.publish.publish_at = new Date(base + n * minutes * 60_000).toISOString();
+    n++;
+  }
+}
+
+// Makes the next waiting item, one at a time, unless the queue is paused.
+function pump() {
+  if (queue.paused || queueSlot) return;
+  const item = queue.items.find((i) => i.status === 'waiting');
+  if (!item) return;
+  queueSlot = item.id;
+  Object.assign(item, { status: 'running', error: null, started_at: now(), finished_at: null });
+  let p = item.project_id ? projects.get(item.project_id) : null;
+  if (!p) {
+    p = baseProject(newId(), item.topic, {
+      created_at: now(), updated_at: now(), notes: item.notes || '', format: item.format || config.video.format,
+      target_seconds: item.target_seconds || config.video.target_seconds, voice: item.voice || null, autopilot: true,
+      caption_preset: item.caption_preset || null, extra_formats: [...(item.extra_formats || [])],
+    });
+    projects.set(p.id, p);
+    item.project_id = p.id;
+  }
+  queueChanged();
+  run(p, null, false, async (outcome) => {
+    if (item.status !== 'cancelled') {
+      if (outcome === 'failed') {
+        item.status = 'failed';
+        item.error = p.stages.find((s) => s.status === 'failed')?.error || 'Stage failed';
+      } else if (outcome === 'done' && item.publish) {
+        const rec = await upload(p, { ...item.publish, format: item.publish.format || p.format });
+        if (rec) { item.video_url = rec.url; item.status = 'done'; } else { item.status = 'failed'; item.error = p.uploadError; }
+      } else item.status = outcome === 'done' ? 'done' : 'cancelled';
+    }
+    item.finished_at = now();
+    queueSlot = null;
+    queueChanged();
+    pump();
+  });
+}
+
+// Fakes a YouTube upload with progress on SSE. Returns the PublishRecord, or null on refusal.
+async function upload(p, plan) {
+  uploading.add(p.id);
+  touch(p);
+  let rec = null;
+  try {
+    for (let i = 0; i <= 4; i++) {
+      progress(p.id, 'publish', i < 4 ? `Uploading final.mp4 (${[18, 46, 73, 96][i]}%)` : 'Processing on YouTube…', { progress: (i + 1) / 5 });
+      await sleep(450);
+    }
+    if (process.env.MOCK_YT_QUOTA) {
+      p.uploadError = QUOTA_ERROR;
+      progress(p.id, 'publish', QUOTA_ERROR, { level: 'error' });
+    } else {
+      const video_id = Math.random().toString(36).slice(2, 13);
+      rec = {
+        platform: 'youtube', format: plan.format || p.format, video_id, url: `https://youtu.be/${video_id}`,
+        privacy: plan.privacy || config.publish.privacy, publish_at: plan.publish_at || null, uploaded_at: now(),
+      };
+      p.published.push(rec);
+      progress(p.id, 'publish', 'Done');
+    }
+  } finally {
+    uploading.delete(p.id);
+    touch(p);
+  }
+  return rec;
+}
+
+const youtube = {
+  configured: !!process.env.MOCK_YT_CONNECTED, connected: !!process.env.MOCK_YT_CONNECTED,
+  client_id: process.env.MOCK_YT_CONNECTED ? 'mock-client.apps.googleusercontent.com' : null,
+  channel: process.env.MOCK_YT_CONNECTED ? 'Mock Channel' : null, channel_id: process.env.MOCK_YT_CONNECTED ? 'UCmock' : null,
+  connected_at: process.env.MOCK_YT_CONNECTED ? ago(1440) : null, connecting: false,
+};
+function connectYoutube() {
+  youtube.connecting = true;
+  setTimeout(() => { youtube.connecting = false; }, 10 * 60_000).unref?.();
+  return { url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=mock&redirect_uri=http%3A%2F%2F127.0.0.1%3A1&mock=1' };
+}
+function finishYoutube(url) {
+  if (!youtube.connecting) return 'no sign-in is waiting; start one first';
+  if (!/^http:\/\/127\.0\.0\.1(:\d+)?\//.test(url || '')) return 'paste the http://127.0.0.1 address the sign-in page sent you to';
+  Object.assign(youtube, {
+    connected: true, connecting: false, channel: 'Mock Channel', channel_id: 'UCmock', connected_at: now(),
+  });
+  return null;
+}
+
+const IDEAS = {
+  trends: [
+    ['Coffee cherry tea', '200K+ searches'], ['Why coffee is a fruit', '100K+ searches'], ['Peaberry coffee explained', '50K+ searches'],
+    ['Cascara drink', '20K+ searches'], ['Emu war of 1932', '10K+ searches'], ['Wow! signal reply', '5K+ searches'],
+  ],
+  news: [
+    ['Coffee prices hit a new high as cherries rot in the rain', 'Exports fell 12% this season, growers say.'],
+    ['Astronomers confirm the Wow! signal was not from a comet', 'A new study rules out the leading explanation.'],
+    ['The emu war gets its first monument', 'A small Australian town unveils a statue of the bird that won.'],
+  ],
+};
+function ideas(query) {
+  const source = query.get('source') || 'trends';
+  const geo = (query.get('geo') || '').trim();
+  const q = (query.get('q') || '').trim();
+  const limit = Number(query.get('limit') || 12);
+  if (source !== 'trends' && source !== 'news') return fail(`bad source ${source}`);
+  if (geo && !(geo.length === 2 && /^[a-z]+$/i.test(geo))) return fail('geo must be a 2-letter country code like US');
+  if (Buffer.byteLength(q) > 200) return fail('q must be at most 200 bytes');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 25) return fail('limit must be 1 to 25');
+  if (process.env.MOCK_IDEAS_FAIL) return fail('Trends and search are unreachable right now', 502);
+  const rows = IDEAS[source].slice(0, limit).map(([title, detail], i) => ({
+    title: source === 'trends' && geo && geo.toUpperCase() !== 'US' ? `${title} (${geo.toUpperCase()})` : title,
+    source: source === 'trends' ? 'google_trends' : 'duckduckgo',
+    url: source === 'trends' ? `https://trends.google.com/trends/explore?q=${encodeURIComponent(title)}` : `https://example.com/news/${i + 1}`,
+    detail: source === 'news' ? q ? `${detail} — matched “${q}”` : detail : `${detail}${geo ? ` in ${geo.toUpperCase()}` : ''}`,
+  }));
+  return ok(200, rows);
+}
+const fail = (message, status = 400) => ({ status, body: { error: message } });
+const ok = (status, body) => ({ status, body });
+
+const MOMENTS = [
+  { title: 'The 72-second signal', start: 612, end: 654, hook: 'It lasted exactly 72 seconds', cue: 'For seventy two seconds, this is what the telescope heard.' },
+  { title: 'Writing Wow! in the margin', start: 1180, end: 1224, hook: 'One word, one exclamation mark', cue: 'He circled the printout and wrote one word: wow.' },
+  { title: 'Never heard again', start: 1495, end: 1520, hook: 'It never came back', cue: 'Every survey since has listened for it. Nothing.' },
+  { title: 'Ruling out the comets', start: 2010, end: 2058, hook: 'Not comets, not Earth', cue: 'Two comets were nearby that night, but neither one was emitting hydrogen.' },
+  { title: 'What it was not', start: 2540, end: 2590, hook: 'The list of things it was not', cue: 'Not a satellite, not a plane, not a ground transmitter.' },
+];
+
+// One moment of a long video, as a project. Clips skip research, hooks and script.
+function clipProject(url, m, { format, caption_preset, extra_formats }) {
+  const id = newId();
+  const video_id = /[?&]v=([\w-]{6,})/.exec(url)?.[1] || 'mock12345678';
+  const p = baseProject(id, m.title, {
+    created_at: now(), updated_at: now(), format: format || 'vertical', target_seconds: Math.max(1, Math.round(m.end - m.start)),
+    caption_preset: caption_preset || null, extra_formats: [...(extra_formats || [])], autopilot: true, kind: 'clip',
+    clip: {
+      url, video_id, title: 'The Wow! signal (full documentary)', channel: 'Mock Channel', duration_s: 2712,
+      start_s: m.start, end_s: m.end, hook: m.hook, reason: 'The speaker states the key fact with energy.',
+      cues: [{ start_s: 0.4, end_s: 4.2, text: m.cue }],
+    },
+    hooks: [{ text: m.hook, angle: 'clip', score: 0, why: 'The speaker’s own words make the strongest opening.' }],
+    chosen_hook: 0,
+    script: { text: m.cue, sentences: [m.cue], title: m.title, description: `A moment from ${url}`, hashtags: ['#shorts'] },
+    stages: freshStages().map((s) => STAGES.indexOf(s.stage) <= 2
+      ? { ...s, status: 'skipped', message: 'From the source video' }
+      : s.stage === 'beats' ? { ...s, status: 'done', progress: 1, message: 'Done', finished_at: now() } : s),
+  });
+  p.beats = [{
+    id: 'b01', text: m.cue, visual: { kind: 'youtube', query: '', alt_queries: [], on_screen_text: null, icon: null, meme: null, quote: null, sfx: null },
+    candidates: [], chosen: null, asset: { ...assetFor('youtube', 'b01', 'youtube'), source_url: url, credit: `${url} at ${m.start}s` },
+    status: 'ready', error: null, locked: true, start_s: 0, end_s: 0,
+  }];
+  return p;
+}
+
+async function clips(req) {
+  const q = await jsonBody(req);
+  const url = String(q.url || '').trim();
+  const bad = (m) => fail(m);
+  if (!url) return bad('url is required');
+  const count = q.count ?? 3, min_s = q.min_s ?? 30, max_s = q.max_s ?? 60;
+  if (!Number.isInteger(count) || count < 1 || count > 5) return bad('count must be 1 to 5');
+  if (!Number.isInteger(min_s) || !Number.isInteger(max_s) || min_s < 5 || max_s > 180 || min_s > max_s) return bad('min_s and max_s must be 5 to 180, with min_s no more than max_s');
+  if (q.publish && q.start === false) return bad('publish needs start');
+  if (q.format && !isFormat(q.format)) return bad(`bad format ${q.format}`);
+  if (/no-?captions/i.test(url)) return bad('the video has no English captions');
+  const job = q.job || null;
+  for (const [i, m] of ['Fetching the video’s captions', 'Reading the transcript', 'Scoring moments', 'Picking the best'].entries()) {
+    progress(job, 'clips', m, { progress: (i + 1) / 4 });
+    await sleep(600);
+  }
+  const made = MOMENTS.slice(0, count).map((m) => clipProject(url, m, q));
+  for (const p of made) projects.set(p.id, p);
+  if (q.start !== false) {
+    const items = made.map((p) => queueItem(p.topic, {
+      project_id: p.id, format: p.format, caption_preset: p.caption_preset, extra_formats: p.extra_formats, publish: q.publish || null,
+    }));
+    spaceReleases(items, q.publish_every_minutes);
+    queue.items.push(...items);
+    queueChanged();
+    pump();
+  }
+  return ok(200, made);
+}
+
+function addQueueItems(q) {
+  const specs = q.items?.length
+    ? q.items.map((i) => ({ topic: i.topic, notes: i.notes, ...i }))
+    : (q.topics || []).map((topic) => ({ topic, format: q.format, target_seconds: q.target_seconds, voice: q.voice, caption_preset: q.caption_preset, extra_formats: q.extra_formats, publish: q.publish }));
+  const clean = specs.map((s) => ({ ...s, topic: String(s.topic || '').trim() })).filter((s) => s.topic);
+  if (clean.length > 200) return fail('at most 200 items per request');
+  if (!clean.length) return fail('no topics to add');
+  for (const s of clean) {
+    if (s.format && !isFormat(s.format)) return fail(`bad format ${s.format}`);
+    if (s.caption_preset && !PRESETS.includes(s.caption_preset)) return fail(`bad caption_preset ${s.caption_preset}`);
+    if (s.publish) {
+      if (!youtube.connected) return fail('connect YouTube before asking to publish');
+      s.publish = { ...s.publish, privacy: s.publish.privacy || config.publish.privacy };
+    }
+  }
+  if (q.publish_every_minutes != null && (!(Number(q.publish_every_minutes) >= 0) || Number(q.publish_every_minutes) > 43200)) return fail('publish_every_minutes must be 0 to 43200');
+  const items = clean.map((s) => queueItem(s.topic, s));
+  spaceReleases(items, Number(q.publish_every_minutes));
+  queue.items.push(...items);
+  queueChanged();
+  pump();
+  return ok(200, items);
+}
+
+function queueRoute(req, parts) {
+  const M = req.method;
+  const [, item, op] = parts;
+  if (!item) {
+    if (M === 'GET') return ok(200, queueView());
+    if (M === 'PATCH') return jsonBody(req).then((q) => {
+      if (typeof q.paused !== 'boolean') return fail('paused must be true or false');
+      queue.paused = q.paused;
+      queueChanged();
+      if (!queue.paused) pump();
+      return ok(200, queueView());
+    });
+    if (M === 'POST') return jsonBody(req).then(addQueueItems);
+  }
+  if (item === 'clear' && M === 'POST') {
+    const before = queue.items.length;
+    queue.items = queue.items.filter((i) => i.status === 'waiting' || i.status === 'running');
+    queueChanged();
+    return ok(200, { removed: before - queue.items.length });
+  }
+  const it = queue.items.find((i) => i.id === item);
+  if (!it) return fail(`no queue item ${item}`, 404);
+  if (!op && M === 'DELETE') {
+    if (it.status === 'running') {
+      const t = tasks.get(it.project_id);
+      if (t) t.cancelled = true;
+      Object.assign(it, { status: 'cancelled', finished_at: now(), error: 'Cancelled' });
+    } else queue.items = queue.items.filter((i) => i !== it);
+    queueChanged();
+    return ok(200, queueView());
+  }
+  if (op === 'retry' && M === 'POST') {
+    if (!['failed', 'cancelled'].includes(it.status)) return fail(`only failed or cancelled items can be retried (this one is ${it.status})`);
+    Object.assign(it, { status: 'waiting', error: null, started_at: null, finished_at: null });
+    queueChanged();
+    pump();
+    return ok(200, queueView());
+  }
+  return fail('not found', 404);
+}
+
+function youtubeRoute(req, parts, query) {
+  const M = req.method;
+  const op = parts[2];
+  if (!op) {
+    if (M === 'GET') return ok(200, youtube);
+    if (M === 'PUT') return jsonBody(req).then((q) => {
+      let client_id = q.client_id, client_secret = q.client_secret;
+      if (q.client_json) {
+        try {
+          const doc = JSON.parse(q.client_json);
+          const installed = doc.installed || doc.web || {};
+          client_id = installed.client_id; client_secret = installed.client_secret;
+        } catch { return fail('client_json is not valid JSON'); }
+      }
+      if (!client_id || !client_secret) return fail('client_json, or client_id and client_secret, is required');
+      if (client_id !== youtube.client_id) Object.assign(youtube, { connected: false, connecting: false, channel: null, channel_id: null, connected_at: null });
+      Object.assign(youtube, { configured: true, client_id });
+      return ok(200, youtube);
+    });
+    if (M === 'DELETE') {
+      Object.assign(youtube, { connected: false, connecting: false, channel: null, channel_id: null, connected_at: null });
+      if (query.get('all') === 'true') Object.assign(youtube, { configured: false, client_id: null });
+      return ok(200, youtube);
+    }
+  }
+  if (op === 'connect' && M === 'POST') return ok(200, connectYoutube());
+  if (op === 'callback-url' && M === 'POST') {
+    return jsonBody(req).then((q) => {
+      const problem = finishYoutube(q.url);
+      return problem ? fail(problem) : ok(200, youtube);
+    });
+  }
+  return fail('not found', 404);
+}
+
+async function publishProject(req, p) {
+  const q = await jsonBody(req);
+  const format = q.format || p.format;
+  if (!p.render) return fail('render the video before publishing it');
+  if (!renderMedia(p, format)) return fail(`no ${format} render`);
+  if (!youtube.connected) return fail('connect YouTube first');
+  const privacy = q.privacy || config.publish.privacy;
+  if (!['public', 'unlisted', 'private'].includes(privacy)) return fail(`bad privacy ${privacy}`);
+  if (q.publish_at && Number.isNaN(Date.parse(q.publish_at))) return fail('publish_at must be an RFC 3339 time');
+  const rec = await upload(p, { format, privacy, publish_at: privacy === 'private' ? null : q.publish_at || null });
+  return rec ? ok(200, rec) : fail(p.uploadError, 502);
 }
 
 // ---------------------------------------------------------------- http -----
@@ -668,7 +1046,7 @@ const summary = (p) => ({
   id: p.id, topic: p.topic, created_at: p.created_at, updated_at: p.updated_at, format: p.format,
   running: tasks.has(p.id), stages: p.stages, title: p.script?.title || null,
   duration_s: p.render?.duration_s ?? null,
-  video_url: p.render ? `/api/projects/${p.id}/files/render/final.mp4` : null,
+  video_url: p.render ? `/api/projects/${p.id}/files/${p.render.path}` : null,
   thumb_url: p.render ? `/api/projects/${p.id}/still?t=1` : null,
   kind: p.kind || 'story', published: p.published || [],
 });
@@ -717,15 +1095,55 @@ function textSvg(text) {
     + `<circle cx="270" cy="380" r="90" fill="#c8ff3e"/><text x="270" y="580" fill="#fff" font-family="system-ui,sans-serif" font-weight="900" font-size="54" text-anchor="middle">${t}</text></svg>`);
 }
 
+// The media file that stands in for `format`'s render, or null when it wasn't rendered.
+function renderMedia(p, format) {
+  if (!p.render || !isFormat(format)) return null;
+  if (format === p.format) return finalMedia[format];
+  return (p.render.variants || []).some((v) => v.format === format) ? finalMedia[format] : null;
+}
+
+function captionText(p, vtt) {
+  const stamp = (s, sep) => {
+    const ms = Math.round(s * 1000);
+    return `${String(Math.floor(ms / 3600000)).padStart(2, '0')}:${String(Math.floor(ms / 60000) % 60).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}${sep}${String(ms % 1000).padStart(3, '0')}`;
+  };
+  const lines = p.beats.filter((b) => b.end_s > b.start_s)
+    .map((b, i) => `${i + 1}\n${stamp(b.start_s, vtt ? '.' : ',')} --> ${stamp(b.end_s, vtt ? '.' : ',')}\n${b.text}\n`);
+  return vtt ? `WEBVTT\n\n${lines.join('\n')}` : lines.join('\n');
+}
+
+function download(req, res, p, query) {
+  const file = query.get('file') || 'main';
+  const format = file === 'main' ? p.format : file;
+  const label = (p.script?.title || p.topic).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || p.id;
+  const attachment = (name) => ({ 'content-disposition': `attachment; filename="${label}-${name}"` });
+  if (isFormat(format)) {
+    const media = renderMedia(p, format);
+    return media ? sendFile(req, res, path.join(MEDIA, media), attachment(`${format}.mp4`)) : err(res, 404, 'not rendered');
+  }
+  if (!p.render) return err(res, 404, 'not rendered');
+  if (file === 'srt' || file === 'vtt') return sendBuf(req, res, Buffer.from(captionText(p, file === 'vtt')), TYPES['.txt'], attachment(`captions.${file}`));
+  if (file === 'thumb') return p.render.thumbnail_jpg ? sendFile(req, res, path.join(MEDIA, 'thumb.jpg'), attachment('thumb.jpg')) : err(res, 404, 'not rendered');
+  if (file === 'credits') return sendBuf(req, res, Buffer.from(creditsText(p)), TYPES['.txt'], attachment('credits.txt'));
+  return err(res, 400, `unknown file ${file}`);
+}
+
+const creditsText = (p) => {
+  const lines = p.beats.filter((b) => b.asset?.credit).map((b) => `${b.id}  ${b.asset.credit}  ${b.asset.source_url}`);
+  return `ClipCut credits — ${p.topic}\n\n${lines.join('\n')}\n`;
+};
+
 function projectFile(req, res, p, rel) {
   const up = uploads.get(`${p.id}/${rel}`);
   if (up) return sendBuf(req, res, up.buf, up.type);
-  const h = p.format === 'horizontal';
-  if (rel === 'render/final.mp4') return p.render ? sendFile(req, res, path.join(MEDIA, h ? 'final-h.mp4' : 'final.mp4')) : err(res, 404, 'not rendered');
+  if (rel === 'render/final.mp4') return p.render ? sendFile(req, res, path.join(MEDIA, finalMedia[p.format] || 'final.mp4')) : err(res, 404, 'not rendered');
+  const variant = p.render?.variants?.find((v) => v.path === rel);
+  if (variant) return sendFile(req, res, path.join(MEDIA, finalMedia[variant.format]));
+  if (rel === 'render/captions.srt' || rel === 'render/captions.vtt') return p.render?.subtitles ? sendBuf(req, res, Buffer.from(captionText(p, rel.endsWith('.vtt'))), TYPES['.txt']) : err(res, 404, 'not rendered');
+  if (rel === 'render/thumb.jpg') return p.render?.thumbnail_jpg ? sendFile(req, res, path.join(MEDIA, 'thumb.jpg')) : err(res, 404, 'not rendered');
   if (rel === 'voice/voice.wav') return p.voice_track ? sendFile(req, res, path.join(MEDIA, 'voice.wav')) : err(res, 404, 'no voice');
   if (rel === 'render/credits.txt') {
-    const lines = p.beats.filter((b) => b.asset?.credit).map((b) => `${b.id}  ${b.asset.credit}  ${b.asset.source_url}`);
-    return sendBuf(req, res, Buffer.from(`ClipCut credits — ${p.topic}\n\n${lines.join('\n')}\n`), TYPES['.txt']);
+    return sendBuf(req, res, Buffer.from(creditsText(p)), TYPES['.txt']);
   }
   const beat = p.beats.find((b) => b.asset?.path === rel);
   if (!beat) return err(res, 404, `no such file: ${rel}`);
@@ -769,7 +1187,22 @@ function parseMultipart(buf, ctype) {
   return null;
 }
 
-const PATCHABLE = ['topic', 'notes', 'voice', 'autopilot', 'format', 'target_seconds'];
+const PATCHABLE = ['topic', 'notes', 'voice', 'autopilot', 'format', 'target_seconds', 'caption_preset', 'extra_formats'];
+const reply = (res, r) => json(res, r.status, r.body);
+const badOptions = (q) => {
+  if ('format' in q && !isFormat(q.format)) return `bad format ${q.format}`;
+  if ('caption_preset' in q && q.caption_preset !== null && !PRESETS.includes(q.caption_preset)) return `bad caption_preset ${q.caption_preset}`;
+  if ('extra_formats' in q && !(Array.isArray(q.extra_formats) && q.extra_formats.every(isFormat))) return 'extra_formats must list formats';
+  return null;
+};
+// `format`, `caption_preset` and `extra_formats` change the render and nothing before it.
+function patchStyling(p, q) {
+  if (['format', 'caption_preset', 'extra_formats'].some((k) => k in q)) resetFrom(p, 'render');
+  if ('format' in q) p.format = q.format;
+  if ('caption_preset' in q) p.caption_preset = q.caption_preset;
+  if ('extra_formats' in q) p.extra_formats = [...new Set(q.extra_formats)].filter((f) => f !== p.format);
+}
+
 // Settings → Storage. Sizes are made up; cleaning a part empties it until restart.
 const storageLeft = { cache: 74_000_000, renders: 1, temp: 3_400_000, browser: 135_000_000 };
 function storageView(days) {
@@ -789,6 +1222,11 @@ async function api(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean).slice(1); // drop "api"
   const M = req.method;
   const [a, id, b, beatId, op] = parts;
+
+  if (a === 'queue') return reply(res, await queueRoute(req, parts));
+  if (a === 'ideas' && M === 'GET') return reply(res, ideas(url.searchParams));
+  if (a === 'clips' && M === 'POST') return reply(res, await clips(req));
+  if (a === 'publish' && id === 'youtube') return reply(res, await youtubeRoute(req, parts, url.searchParams));
 
   if (a === 'events' && M === 'GET') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
@@ -881,11 +1319,11 @@ async function api(req, res, url) {
     if (M === 'POST') {
       const q = await jsonBody(req);
       if (!q.topic?.trim()) return err(res, 400, 'topic is required');
-      const d = new Date();
-      const pid = `${d.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}-${Math.random().toString(16).slice(2, 8)}`;
-      const p = baseProject(pid, q.topic.trim(), {
+      if (q.format && !isFormat(q.format)) return err(res, 400, `bad format ${q.format}`);
+      const p = baseProject(newId(), q.topic.trim(), {
         created_at: now(), updated_at: now(), notes: q.notes || '', format: q.format || config.video.format,
         target_seconds: q.target_seconds || config.video.target_seconds, voice: q.voice || null, autopilot: q.autopilot ?? true,
+        caption_preset: q.caption_preset || null, extra_formats: [...new Set(q.extra_formats || [])].filter((f) => f !== (q.format || config.video.format)),
       });
       projects.set(pid, p);
       run(p);
@@ -897,11 +1335,17 @@ async function api(req, res, url) {
 
   if (!b) {
     if (M === 'GET') return json(res, 200, p);
+    if (uploading.has(id)) return err(res, 409, 'project is uploading to YouTube');
     if (M === 'DELETE') { tasks.get(id) && (tasks.get(id).cancelled = true); projects.delete(id); res.writeHead(204); return res.end(); }
     if (M === 'PATCH') {
       if (tasks.has(id)) return err(res, 409, 'project is running; cancel it first');
       const q = await jsonBody(req);
-      for (const k of PATCHABLE) if (k in q) p[k] = q[k];
+      const bad = badOptions(q);
+      if (bad) return err(res, 400, bad);
+      if (isClip(p) && ['topic', 'notes', 'chosen_hook', 'script_text'].some((k) => k in q)) return err(res, 400, CLIP_EDIT_ERROR);
+      if (isClip(p) && 'target_seconds' in q && q.target_seconds !== p.target_seconds) return err(res, 400, CLIP_EDIT_ERROR);
+      for (const k of PATCHABLE) if (k in q && !['format', 'caption_preset', 'extra_formats'].includes(k)) p[k] = q[k];
+      patchStyling(p, q);
       if ('chosen_hook' in q) {
         if (q.chosen_hook != null && !p.hooks[q.chosen_hook]) return err(res, 400, 'no such hook');
         p.chosen_hook = q.chosen_hook;
@@ -919,9 +1363,11 @@ async function api(req, res, url) {
     }
   }
   if (b === 'run' && M === 'POST') {
+    if (uploading.has(id)) return err(res, 409, 'project is uploading to YouTube');
     if (tasks.has(id)) return err(res, 409, 'already running');
     const q = await jsonBody(req);
     if (q.from && !STAGES.includes(q.from)) return err(res, 400, `bad stage ${q.from}`);
+    if (isClip(p) && (q.from && ['research', 'hooks', 'script', 'beats'].includes(q.from))) return err(res, 400, CLIP_EDIT_ERROR);
     run(p, q.from, q.only);
     return json(res, 202, p);
   }
@@ -936,11 +1382,17 @@ async function api(req, res, url) {
     touch(c);
     return json(res, 200, c);
   }
+  if (b === 'publish' && M === 'POST') {
+    if (tasks.has(id) || uploading.has(id)) return err(res, 409, 'project is running or uploading');
+    return reply(res, await publishProject(req, p));
+  }
   if (b === 'still') return sendFile(req, res, path.join(MEDIA, p.format === 'horizontal' ? 'thumb-h.png' : 'thumb.png'));
-  if (b === 'download') return p.render ? sendFile(req, res, path.join(MEDIA, p.format === 'horizontal' ? 'final-h.mp4' : 'final.mp4'), { 'content-disposition': `attachment; filename="${id}.mp4"` }) : err(res, 404, 'not rendered');
+  if (b === 'download') return download(req, res, p, url.searchParams);
   if (b === 'files') return projectFile(req, res, p, decodeURIComponent(parts.slice(3).join('/')));
 
   if (b === 'beats' && beatId) {
+    if (isClip(p)) return err(res, 400, CLIP_EDIT_ERROR);
+    if (uploading.has(id)) return err(res, 409, 'project is uploading to YouTube');
     const beat = p.beats.find((x) => x.id === beatId);
     if (!beat) return err(res, 404, `beat ${beatId} not found`);
     if (!op && M === 'PATCH') {

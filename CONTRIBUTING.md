@@ -62,6 +62,21 @@ node tools/mock-server.mjs
 
 Then open the Network URL it prints.
 
+The mock fakes every page, including the Queue page, clip mode, topic
+ideas and YouTube publishing. Set these variables to try other states:
+
+| Variable | Effect |
+| --- | --- |
+| `MOCK_YT_CONNECTED=1` | Start with a fake YouTube channel connected. |
+| `MOCK_YT_QUOTA=1` | Every upload fails with YouTube's daily-quota error. |
+| `MOCK_IDEAS_FAIL=1` | `GET /api/ideas` answers 502. |
+| `MOCK_PODMAN=1` | Setup target `searxng` succeeds. |
+| `CLIPCUT_MOCK_SOURCES_ONLY=1` | Serve only the `/sources-mock` fixtures. |
+
+A queue item whose topic contains the word "fail" fails at the voice stage,
+so Retry can be tried. `node tools/mock-smoke.mjs` starts the mock with a
+few of these flags and checks each route's status codes; CI runs it.
+
 ## Working on the website and docs
 
 The website is `site/`, and it renders the Markdown in `docs/` and the

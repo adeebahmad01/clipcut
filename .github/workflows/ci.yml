@@ -45,6 +45,18 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+  mock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check tools/mock-server.mjs
+      - run: node --check tools/mock-smoke.mjs
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: node tools/mock-smoke.mjs
+
   installer:
     runs-on: ubuntu-latest
     steps:
