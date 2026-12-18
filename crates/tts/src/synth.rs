@@ -13,6 +13,7 @@ use crate::audio;
 use crate::kokoro::{self, SAMPLE_RATE};
 use crate::normalize::{SpokenWord, normalize_words};
 use crate::phonemize::{self, MAX_TOKENS};
+use crate::pronounce::Dictionary;
 use crate::voices::VoicePack;
 
 /// A ready-to-run engine.
@@ -107,6 +108,7 @@ pub(crate) async fn render(
     engine: &Engine,
     espeak: Option<&Path>,
     sentences: &[String],
+    dictionary: &Dictionary,
     speed: f32,
     progress: &Progress,
 ) -> anyhow::Result<Rendered> {
@@ -115,7 +117,7 @@ pub(crate) async fn render(
     } else {
         1.0
     };
-    let plans = plan(engine, espeak, sentences, progress).await?;
+    let plans = plan(engine, espeak, sentences, dictionary, progress).await?;
     let total_sentences = plans.len().max(1);
     let rate = SAMPLE_RATE as f32;
 
@@ -250,10 +252,14 @@ async fn plan(
     engine: &Engine,
     espeak: Option<&Path>,
     sentences: &[String],
+    dictionary: &Dictionary,
     progress: &Progress,
 ) -> anyhow::Result<Vec<SentencePlan>> {
     validate_input(sentences)?;
-    let words: Vec<Vec<SpokenWord>> = sentences.iter().map(|s| normalize_words(s)).collect();
+    let words: Vec<Vec<SpokenWord>> = sentences
+        .iter()
+        .map(|s| dictionary.apply(normalize_words(s)))
+        .collect();
     let (lang, british) = match engine {
         Engine::Kokoro { british, .. } => (if *british { "en-gb" } else { "en-us" }, *british),
         Engine::Espeak { voice, .. } => (espeak_lang(voice), espeak_lang(voice) == "en-gb"),
@@ -268,7 +274,7 @@ async fn plan(
 
     // Word phonemes (weights, and the fallback for oversize clauses).
     let flat_words: Vec<String> = words.iter().flatten().map(|w| w.spoken.clone()).collect();
-    let word_ps: Vec<String> = match espeak {
+    let mut word_ps: Vec<String> = match espeak {
         Some(exe) => match phonemize::espeak_ipa_lines(exe, lang, &flat_words).await {
             Ok(raw) => raw
                 .iter()
@@ -287,6 +293,35 @@ async fn plan(
     if is_kokoro {
         for (word, ps) in flat_words.iter().zip(&word_ps) {
             anyhow::ensure!(phonemize::has_speech(ps), "no Kokoro phonemes for {word:?}");
+        }
+    }
+
+    // Phoneme entries replace espeak's phonemes for their word (Kokoro only;
+    // the other engines read the respelling instead, so those are skipped).
+    let overrides: Vec<Option<String>> = if is_kokoro {
+        flat_words
+            .iter()
+            .map(|w| dictionary.phonemes(w).map(str::to_string))
+            .collect()
+    } else {
+        let skipped = flat_words
+            .iter()
+            .filter(|w| dictionary.phonemes(w).is_some())
+            .count();
+        if skipped > 0 {
+            progress.warn(format!(
+                "skipping {skipped} phoneme pronunciation{}: they need the Kokoro voice",
+                if skipped == 1 { "" } else { "s" }
+            ));
+        }
+        vec![None; flat_words.len()]
+    };
+    if is_kokoro {
+        let originals: Vec<String> = words.iter().flatten().map(|w| w.original.clone()).collect();
+        for (word, ps) in originals.iter().zip(&mut word_ps) {
+            if let Some(custom) = dictionary.phonemes(word) {
+                *ps = custom.to_string();
+            }
         }
     }
 
@@ -340,6 +375,7 @@ async fn plan(
                 ps,
                 &cs,
                 &clause_ps[clause_base..clause_base + cs.len()],
+                &overrides[word_base..word_base + ws.len()],
             )?
         } else {
             let mut text = crate::normalize::spoken_text(&ws);
@@ -391,12 +427,25 @@ fn kokoro_chunks(
     word_ps: &[String],
     clause_ranges: &[Range<usize>],
     clause_ps: &[String],
+    overrides: &[Option<String>],
 ) -> anyhow::Result<Vec<ChunkPlan>> {
     anyhow::ensure!(!words.is_empty(), "cannot chunk empty speech");
     anyhow::ensure!(
-        words.len() == word_ps.len() && clause_ranges.len() == clause_ps.len(),
+        words.len() == word_ps.len()
+            && clause_ranges.len() == clause_ps.len()
+            && words.len() == overrides.len(),
         "phoneme/word count mismatch"
     );
+    for ps in overrides.iter().flatten() {
+        anyhow::ensure!(
+            phonemize::has_speech(ps),
+            "your phonemes {ps:?} contain no Kokoro speech sounds"
+        );
+        anyhow::ensure!(
+            phonemize::tokenize(ps).len() <= MAX_TOKENS,
+            "your phonemes {ps:?} exceed Kokoro's {MAX_TOKENS}-token limit"
+        );
+    }
     let last = words.len() - 1;
     let final_punct = words[last].punct.or(Some('.'));
     let punct_of = |i: usize| {
@@ -415,7 +464,10 @@ fn kokoro_chunks(
             phonemize::has_speech(&clause),
             "clause contains no Kokoro speech phonemes"
         );
-        if phonemize::tokenize(&clause).len() <= MAX_TOKENS {
+        // A clause with a phoneme entry is spoken word by word, so the entry
+        // lands in its place.
+        let too_long = phonemize::tokenize(&clause).len() > MAX_TOKENS;
+        if !(too_long || overrides[range.clone()].iter().any(Option::is_some)) {
             units.push((range.clone(), clause));
             continue;
         }
@@ -606,6 +658,7 @@ impl Drop for Scratch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pronounce::Dictionary;
 
     fn w(spoken: &str, punct: Option<char>) -> SpokenWord {
         SpokenWord {
@@ -629,6 +682,7 @@ mod tests {
             &ps,
             &clauses(&ws),
             &["həlˈO".into(), "bˈɪɡ wˈɜɹld".into()],
+            &[None, None, None],
         )
         .unwrap();
         assert_eq!(chunks.len(), 1);
@@ -637,11 +691,49 @@ mod tests {
     }
 
     #[test]
+    fn phoneme_entries_take_their_own_words_place() {
+        let ws = vec![w("Kokoro", Some(',')), w("big", None), w("world", None)];
+        // `plan` swaps the word's phonemes for the entry before chunking;
+        // the clause with an override is then spoken word by word, in order.
+        let ps = vec!["kɒkəɹO".into(), "bˈɪɡ".into(), "wˈɜɹld".into()];
+        let chunks = kokoro_chunks(
+            &ws,
+            &ps,
+            &clauses(&ws),
+            &["kˈoʊkɔɹO,".into(), "bˈɪɡ wˈɜɹld".into()],
+            &[Some("kɒkəɹO".into()), None, None],
+        )
+        .unwrap();
+        assert_eq!(chunks[0].phonemes, "kɒkəɹO, bˈɪɡ wˈɜɹld.");
+        assert_eq!(chunks[0].words, 0..3);
+    }
+
+    #[test]
+    fn phoneme_entries_must_fit_and_speak() {
+        let ws = vec![w("Kokoro", None)];
+        let ps = vec!["kˈoʊkɔɹO".into()];
+        let bad = || vec![Some("ə ".repeat(300))];
+        assert!(
+            kokoro_chunks(&ws, &ps, &clauses(&ws), &ps, &bad())
+                .unwrap_err()
+                .to_string()
+                .contains("token limit")
+        );
+        let silent = vec![Some("...".into())];
+        assert!(
+            kokoro_chunks(&ws, &ps, &clauses(&ws), &ps, &silent)
+                .unwrap_err()
+                .to_string()
+                .contains("no Kokoro speech")
+        );
+    }
+
+    #[test]
     fn oversize_sentences_split_at_commas() {
         let clause = "ab ".repeat(130); // 390 tokens
         let ws = vec![w("x", Some(',')), w("y", Some('?'))];
         let ps = vec![clause.trim().to_string(), clause.trim().to_string()];
-        let chunks = kokoro_chunks(&ws, &ps, &clauses(&ws), &ps).unwrap();
+        let chunks = kokoro_chunks(&ws, &ps, &clauses(&ws), &ps, &vec![None; ws.len()]).unwrap();
         assert_eq!(chunks.len(), 2);
         assert!(chunks[0].phonemes.ends_with(','));
         assert_eq!(chunks[0].pause_after, 0.18);
@@ -668,9 +760,16 @@ mod tests {
         let progress = Progress::log_only("empty-input-test");
         for sentences in [vec![], vec![String::new()], vec!["... 🚀".to_string()]] {
             assert!(
-                render(&engine, None, &sentences, 1.0, &progress)
-                    .await
-                    .is_err()
+                render(
+                    &engine,
+                    None,
+                    &sentences,
+                    &Dictionary::default(),
+                    1.0,
+                    &progress
+                )
+                .await
+                .is_err()
             );
         }
     }
@@ -680,7 +779,7 @@ mod tests {
         let ws = vec![w("oversized", Some('.'))];
         let ps = vec!["a".repeat(MAX_TOKENS + 1)];
         assert!(
-            kokoro_chunks(&ws, &ps, &clauses(&ws), &ps)
+            kokoro_chunks(&ws, &ps, &clauses(&ws), &ps, &vec![None; ws.len()])
                 .unwrap_err()
                 .to_string()
                 .contains("refusing to truncate")
@@ -701,6 +800,7 @@ mod tests {
             &engine,
             None,
             &["Real words.".into()],
+            &Dictionary::default(),
             1.0,
             &Progress::log_only("silent-test"),
         )

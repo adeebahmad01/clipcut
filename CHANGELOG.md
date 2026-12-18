@@ -8,6 +8,13 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A pronunciation dictionary: Settings → Pronunciations (or the new
+  `pronunciations.toml` in the data folder) tells the voice how to say a
+  word or phrase in every project, and selecting a word in a project's
+  script offers "Fix pronunciation" for that project only. The voice reads
+  a respelling or Kokoro phonemes while the captions keep the real
+  spelling. (CC-056)
+
 - The mock server (`tools/mock-server.mjs`) now fakes the Queue page, clip
   mode, topic ideas and YouTube publishing, plus square renders and
   `extra_formats`, so every page can be worked on without the backend. A

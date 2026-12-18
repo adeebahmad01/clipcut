@@ -15,7 +15,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use clipcut_core::config::Format;
 use clipcut_core::keys::{KNOWN_SERVICES, KeyPool, KeyStore, MAX_KEYS_PER_SERVICE};
-use clipcut_core::model::{ProjectKind, PublishRecord};
+use clipcut_core::model::{ProjectKind, PronunciationEntry, PublishRecord};
 use clipcut_core::paths::ProjectPaths;
 use clipcut_core::timeline::CaptionPreset;
 use clipcut_core::{
@@ -61,6 +61,10 @@ pub fn router(state: AppState) -> Router {
         .route("/keys/{service}", put(put_keys))
         .route("/voices", get(voices))
         .route("/voices/preview", post(voice_preview))
+        .route(
+            "/pronunciations",
+            get(get_pronunciations).put(put_pronunciations),
+        )
         .route("/setup", post(setup))
         .route("/storage", get(storage))
         .route("/storage/clean", post(clean_storage))
@@ -514,6 +518,9 @@ struct PreviewBody {
     voice: String,
     #[serde(default)]
     text: String,
+    /// An entry being edited, heard on top of the saved dictionary.
+    #[serde(default)]
+    pronunciation: Option<PronunciationEntry>,
 }
 
 async fn voice_preview(
@@ -532,6 +539,13 @@ async fn voice_preview(
     } else {
         body.text.trim()
     };
+    let pending = match &body.pronunciation {
+        Some(e) => vec![
+            clipcut_core::validate_pronunciation(e)
+                .map_err(|err| ApiError::bad_request(format!("{err:#}")))?,
+        ],
+        None => Vec::new(),
+    };
     let out = state
         .paths
         .cache()
@@ -539,12 +553,74 @@ async fn voice_preview(
     let _cleanup = TempFile(out.clone());
     tokio::time::timeout(
         Duration::from_secs(90),
-        state.services().tts.preview(text, &body.voice, &out),
+        state
+            .services()
+            .tts
+            .preview_with(text, &body.voice, &pending, &out),
     )
     .await
     .map_err(|_| ApiError::bad_request("voice preview timed out"))??;
     let bytes = tokio::fs::read(&out).await.map_err(anyhow::Error::from)?;
     Ok(([(header::CONTENT_TYPE, "audio/wav")], bytes).into_response())
+}
+
+/// The pronunciation dictionary in `<home>/pronunciations.toml`.
+fn pronunciations_json(state: &AppState, warnings: Vec<String>) -> Json<serde_json::Value> {
+    let (dict, file_warnings) = clipcut_tts::Dictionary::load(&state.paths.home);
+    let mut warnings = warnings;
+    warnings.extend(file_warnings);
+    let mut entries: Vec<PronunciationEntry> = dict.entries().cloned().collect();
+    entries.sort_by_key(|e| e.word.to_lowercase());
+    Json(
+        json!({ "entries": entries, "path": state.paths.home.join(clipcut_tts::pronounce::FILE_NAME), "warnings": warnings }),
+    )
+}
+
+async fn get_pronunciations(State(state): State<AppState>) -> Json<serde_json::Value> {
+    pronunciations_json(&state, Vec::new())
+}
+
+/// Replaces the whole dictionary. Entries are validated and normalised; a
+/// bad one is a 400 naming it, so the UI can explain what to fix.
+async fn put_pronunciations(
+    State(state): State<AppState>,
+    Json(body): Json<PronunciationsBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let entries = clipcut_core::validate_pronunciations(&body.entries)
+        .map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+    let text = render_pronunciations_toml(&entries);
+    let path = state.paths.home.join(clipcut_tts::pronounce::FILE_NAME);
+    clipcut_core::atomic::write(&path, text.as_bytes(), false)
+        .map_err(|e| ApiError::bad_request(format!("cannot save pronunciations: {e:#}")))?;
+    Ok(pronunciations_json(&state, Vec::new()))
+}
+
+#[derive(Deserialize)]
+struct PronunciationsBody {
+    #[serde(default)]
+    entries: Vec<PronunciationEntry>,
+}
+
+/// The file written for a dictionary: one `[word]` table per entry.
+pub(crate) fn render_pronunciations_toml(entries: &[PronunciationEntry]) -> String {
+    let mut out = String::from(
+        "# ClipCut pronunciation dictionary. Each [word] is said as `say` (a\n# respelling) or `ipa` (Kokoro phonemes); captions keep the word.\n\n",
+    );
+    for e in entries {
+        let key = toml::Value::String(e.word.clone()).to_string();
+        out.push_str(&format!("[{key}]\n"));
+        if let Some(say) = &e.say {
+            out.push_str(&format!("say = {}\n", toml::Value::String(say.clone())));
+        }
+        if let Some(ipa) = &e.ipa {
+            out.push_str(&format!("ipa = {}\n", toml::Value::String(ipa.clone())));
+        }
+        if e.case_sensitive {
+            out.push_str("case_sensitive = true\n");
+        }
+        out.push('\n');
+    }
+    out
 }
 
 #[derive(Deserialize)]
@@ -803,6 +879,9 @@ pub struct PatchBody {
     pub caption_preset: Option<Option<CaptionPreset>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extra_formats: Option<Vec<Format>>,
+    /// Replaces the project's own pronunciation entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pronunciations: Option<Vec<PronunciationEntry>>,
 }
 
 /// Tells a field sent as `null` apart from one left out.
@@ -864,6 +943,10 @@ pub(crate) fn check_patch(current: &Project, body: &PatchBody) -> ApiResult<()> 
             "target_seconds must be between 10 and 600",
         ));
     }
+    if let Some(entries) = &body.pronunciations {
+        clipcut_core::validate_pronunciations(entries)
+            .map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+    }
     if let Some(tags) = &body.hashtags {
         if tags.len() > 20 {
             return Err(ApiError::bad_request("at most 20 hashtags"));
@@ -897,6 +980,11 @@ pub(crate) fn apply_patch(p: &mut Project, body: PatchBody) -> anyhow::Result<()
     }
     if let Some(v) = body.autopilot {
         p.autopilot = v;
+    }
+    if let Some(entries) = body.pronunciations {
+        // Nothing is reset here: the new pronunciation is used the next time
+        // the Voice stage runs (see docs).
+        p.pronunciations = clipcut_core::validate_pronunciations(&entries)?;
     }
     set_video(p, body.format, body.extra_formats, body.caption_preset);
     if let Some(v) = body.target_seconds {
@@ -2102,6 +2190,147 @@ mod tests {
         let response = call(&state, "PUT", "/api/config", config).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(std::fs::read(state.paths.config_file()).unwrap(), before);
+    }
+
+    fn entry(word: &str, say: &str) -> PronunciationEntry {
+        PronunciationEntry {
+            word: word.into(),
+            say: Some(say.into()),
+            ipa: None,
+            case_sensitive: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn pronunciations_round_trip_through_the_file() {
+        let home = TestHome::new();
+        let state = home.state();
+        let empty = response_json(
+            call(
+                &state,
+                "GET",
+                "/api/pronunciations",
+                serde_json::Value::Null,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(empty["entries"], json!([]));
+        assert!(!state.paths.home.join("pronunciations.toml").exists());
+
+        let saved = response_json(
+            call(
+                &state,
+                "PUT",
+                "/api/pronunciations",
+                json!({ "entries": [
+                    { "word": "Nyarlathotep", "say": "Ny-AR-luh-thoh-tep" },
+                    { "word": "  Gif ", "say": " jif " },
+                    { "word": "GB", "ipa": "dʒiː biː", "case_sensitive": true },
+                    { "word": "Gif", "say": "g i f" }
+                ]}),
+            )
+            .await,
+        )
+        .await;
+        let entries = saved["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 3, "{saved}");
+        let find = |w: &str| {
+            entries
+                .iter()
+                .find(|e| e["word"] == w)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let gif = find("Gif");
+        assert_eq!(gif["say"], json!("jif"));
+        assert_eq!(find("GB")["case_sensitive"], json!(true), "{saved}");
+
+        let text = std::fs::read_to_string(state.paths.home.join("pronunciations.toml")).unwrap();
+        assert!(
+            text.contains("[\"Nyarlathotep\"]\nsay = \"Ny-AR-luh-thoh-tep\""),
+            "{text}"
+        );
+        assert!(text.contains("case_sensitive = true"), "{text}");
+        let (dict, warnings) = clipcut_tts::Dictionary::load(&state.paths.home);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(dict.get("gif").unwrap().say.as_deref(), Some("jif"));
+
+        // The app's Tts reads the same file on the next voiceover.
+        let words = dict.apply(clipcut_tts::normalize::normalize_words(
+            "A GIF, Nyarlathotep.",
+        ));
+        assert_eq!(words[1].original, "GIF,");
+        assert_eq!(words[1].spoken, "jif");
+        assert_eq!(words[2].spoken, "Ny-AR-luh-thoh-tep");
+        assert_eq!(words[2].punct, Some('.'));
+    }
+
+    #[tokio::test]
+    async fn invalid_pronunciations_are_a_400_and_keep_the_saved_file() {
+        let home = TestHome::new();
+        let state = home.state();
+        call(
+            &state,
+            "PUT",
+            "/api/pronunciations",
+            json!({ "entries": [entry("Kokoro", "Koh-KOR-oh")] }),
+        )
+        .await;
+        let path = state.paths.home.join("pronunciations.toml");
+        let before = std::fs::read(&path).unwrap();
+        for bad in [
+            json!({ "entries": [entry("", "x")] }),
+            json!({ "entries": [PronunciationEntry { word: "Both".into(), say: Some("x".into()), ipa: Some("y".into()), case_sensitive: false }] }),
+            json!({ "entries": [PronunciationEntry { word: "Nothing".into(), say: None, ipa: None, case_sensitive: false }] }),
+            json!({ "entries": [PronunciationEntry { word: "New York".into(), say: None, ipa: Some("n j".into()), case_sensitive: false }] }),
+            json!({ "entries": [entry("Say", "[[bad]]")] }),
+        ] {
+            let response = call(&state, "PUT", "/api/pronunciations", bad.clone()).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{bad}");
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+    }
+
+    #[tokio::test]
+    async fn project_pronunciations_are_saved_without_resetting_stages() {
+        let home = TestHome::new();
+        let state = home.state();
+        let mut project = finished_project();
+        project.pronunciations = vec![entry("Kokoro", "Koh-KOR-oh")];
+        let project = state.store.create(project).await.unwrap();
+        let response = call(
+            &state,
+            "PATCH",
+            &format!("/api/projects/{}", project.id),
+            json!({ "pronunciations": [{ "word": "Kokoro", "say": "Ko-KO-ro" }] }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let saved: Project = serde_json::from_value(response_json(response).await).unwrap();
+        assert_eq!(saved.pronunciations[0].say.as_deref(), Some("Ko-KO-ro"));
+        let status = |p: &Project| {
+            p.stages
+                .iter()
+                .find(|s| s.stage == Stage::Voice)
+                .map(|s| s.status)
+        };
+        let voice = status(&saved);
+        let before = status(&finished_project());
+        assert_eq!(
+            voice, before,
+            "editing pronunciations must not reset anything"
+        );
+        assert!(saved.voice_track.is_some());
+
+        let bad = call(
+            &state,
+            "PATCH",
+            &format!("/api/projects/{}", project.id),
+            json!({ "pronunciations": [entry("Kokoro", ""), { "word": "x", "ipa": "y" }] }),
+        )
+        .await;
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

@@ -8,6 +8,7 @@
 use std::path::Path;
 
 use clipcut_core::{Config, Paths, Progress, Tools, VoiceTrack};
+use clipcut_core::{PronunciationEntry, validate_pronunciation};
 use serde::Serialize;
 
 pub mod align;
@@ -16,11 +17,13 @@ pub mod kokoro;
 pub mod models;
 pub mod normalize;
 pub mod phonemize;
+pub mod pronounce;
 mod synth;
 pub mod voices;
 
 pub use models::{DEFAULT_KOKORO_VARIANT, KOKORO_VARIANT_ENV, KokoroVariant, ModelFiles};
 pub use normalize::normalize;
+pub use pronounce::Dictionary;
 
 /// Voice used when neither the request nor the config names a valid one.
 pub const DEFAULT_VOICE: &str = "am_michael";
@@ -170,8 +173,24 @@ impl Tts {
         out_wav: &Path,
         progress: &Progress,
     ) -> anyhow::Result<VoiceTrack> {
+        self.synthesize_with(sentences, voice, &[], project_dir, out_wav, progress)
+            .await
+    }
+
+    /// [`Self::synthesize`] with a project's own pronunciation entries on
+    /// top of the global dictionary in `<home>/pronunciations.toml`.
+    pub async fn synthesize_with(
+        &self,
+        sentences: &[String],
+        voice: Option<&str>,
+        pronunciations: &[PronunciationEntry],
+        project_dir: &Path,
+        out_wav: &Path,
+        progress: &Progress,
+    ) -> anyhow::Result<VoiceTrack> {
         // Reject speechless input before choosing/downloading an engine.
         synth::validate_input(sentences)?;
+        let dictionary = self.dictionary(pronunciations, progress);
         let voice = voice
             .map(str::trim)
             .filter(|v| !v.is_empty())
@@ -187,12 +206,15 @@ impl Tts {
         );
         let espeak = self.tools.espeak_ng.as_deref();
         let speed = self.config.tts.speed;
-        let rendered = match synth::render(&engine, espeak, sentences, speed, progress).await {
+        let rendered = match synth::render(&engine, espeak, sentences, &dictionary, speed, progress)
+            .await
+        {
             Ok(r) => r,
             Err(e) if matches!(engine, synth::Engine::Kokoro { .. }) && espeak.is_some() => {
                 progress.warn(format!("Kokoro failed ({e:#}); falling back to espeak-ng"));
                 let fallback = self.espeak_engine(voices::espeak_voice_for(&voice_id))?;
-                let r = synth::render(&fallback, espeak, sentences, speed, progress).await?;
+                let r = synth::render(&fallback, espeak, sentences, &dictionary, speed, progress)
+                    .await?;
                 return self.finish(
                     r,
                     &fallback,
@@ -210,14 +232,53 @@ impl Tts {
     /// the voice that spoke, which differs from `voice` when that one isn't
     /// available.
     pub async fn preview(&self, text: &str, voice: &str, out_wav: &Path) -> anyhow::Result<String> {
+        self.preview_with(text, voice, &[], out_wav).await
+    }
+
+    /// [`Self::preview`] with these pronunciation entries on top of the
+    /// global dictionary, so a new entry can be heard before it is saved.
+    pub async fn preview_with(
+        &self,
+        text: &str,
+        voice: &str,
+        pronunciations: &[PronunciationEntry],
+        out_wav: &Path,
+    ) -> anyhow::Result<String> {
         let sentences = split_sentences(text);
         anyhow::ensure!(!sentences.is_empty(), "nothing to say");
         let progress = Progress::log_only("tts-preview");
         let dir = out_wav.parent().unwrap_or(Path::new("."));
         let track = self
-            .synthesize(&sentences, Some(voice), dir, out_wav, &progress)
+            .synthesize_with(
+                &sentences,
+                Some(voice),
+                pronunciations,
+                dir,
+                out_wav,
+                &progress,
+            )
             .await?;
         Ok(track.voice)
+    }
+
+    /// The global dictionary with `project` over it. Entries that cannot be
+    /// used are dropped with a warning rather than failing the voiceover.
+    fn dictionary(&self, project: &[PronunciationEntry], progress: &Progress) -> Dictionary {
+        let (global, warnings) = Dictionary::load(&self.paths.home);
+        for w in warnings {
+            progress.warn(format!("pronunciations.toml: {w}"));
+        }
+        let project: Vec<PronunciationEntry> = project
+            .iter()
+            .filter_map(|e| match validate_pronunciation(e) {
+                Ok(e) => Some(e),
+                Err(err) => {
+                    progress.warn(format!("skipping pronunciation: {err}"));
+                    None
+                }
+            })
+            .collect();
+        global.overlay(&project)
     }
 
     fn finish(

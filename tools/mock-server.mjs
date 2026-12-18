@@ -1187,7 +1187,8 @@ function parseMultipart(buf, ctype) {
   return null;
 }
 
-const PATCHABLE = ['topic', 'notes', 'voice', 'autopilot', 'format', 'target_seconds', 'caption_preset', 'extra_formats'];
+let pronEntries = [];
+const PATCHABLE = ['topic', 'notes', 'voice', 'pronunciations', 'autopilot', 'format', 'target_seconds', 'caption_preset', 'extra_formats'];
 const reply = (res, r) => json(res, r.status, r.body);
 const badOptions = (q) => {
   if ('format' in q && !isFormat(q.format)) return `bad format ${q.format}`;
@@ -1290,6 +1291,10 @@ async function api(req, res, url) {
   if (a === 'voices') {
     if (M === 'GET' && !id) return json(res, 200, VOICES);
     if (M === 'POST' && id === 'preview') { await body(req); await sleep(400); return sendFile(req, res, path.join(MEDIA, 'preview.wav')); }
+  }
+  if (a === 'pronunciations') {
+    if (M === 'GET') return json(res, 200, { entries: pronEntries, path: '/home/you/.local/share/clipcut/pronunciations.toml', warnings: [] });
+    if (M === 'PUT') { const q = await jsonBody(req); pronEntries = q.entries || []; return json(res, 200, { entries: pronEntries, path: '/home/you/.local/share/clipcut/pronunciations.toml', warnings: [] }); }
   }
   if (a === 'setup' && M === 'POST') {
     const { what } = await jsonBody(req);

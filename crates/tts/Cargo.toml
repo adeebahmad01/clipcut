@@ -14,6 +14,7 @@ tracing.workspace = true
 reqwest.workspace = true
 futures.workspace = true
 regex.workspace = true
+toml.workspace = true
 # ONNX Runtime for Kokoro-82M; `download-binaries` fetches a static ORT build
 # at compile time so nothing has to be installed on the user's machine.
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "download-binaries", "tls-rustls", "copy-dylibs"] }

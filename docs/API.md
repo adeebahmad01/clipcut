@@ -19,7 +19,9 @@ snake_case strings). Errors are `{"error": "message"}` with a 4xx/5xx status.
 | GET | `/api/keys` | – | `{ services: [{ id, label, slots: [{ slot, hint, state }] }] }` with `state` = `ready`, `cooling_down` or `invalid`. All `KNOWN_SERVICES` are listed, including ones with no keys. |
 | PUT | `/api/keys/{service}` | `{ keys: [string] }` (≤ 5; an empty string keeps the existing key in that slot) | same as GET `/api/keys` |
 | GET | `/api/voices` | – | `[{ id, label, engine }]` |
-| POST | `/api/voices/preview` | `{ voice, text }` | `audio/wav` bytes |
+| POST | `/api/voices/preview` | `{ voice, text, pronunciation?: Pronunciation }` | `audio/wav` bytes; `pronunciation` is heard on top of the saved dictionary |
+| GET | `/api/pronunciations` | – | `{ entries: [Pronunciation], path, warnings: [string] }`; `warnings` lists lines of `pronunciations.toml` that were skipped |
+| PUT | `/api/pronunciations` | `{ entries: [Pronunciation] }` (≤ 500) | same as GET; 400 and the file untouched when an entry is invalid |
 | POST | `/api/setup` | `{ what: "yt-dlp" \| "kokoro" \| "searxng" \| "all" }` | `202 { ok: true }`; progress arrives on SSE with `project_id = "_setup"` |
 | GET | `/api/storage?older_than_days=30` | – | `Storage` (below): what each part of the data directory holds that can be removed |
 | POST | `/api/storage/clean` | `{ parts: ["cache" \| "renders" \| "temp" \| "browser"], older_than_days? }` | `Storage` of what was removed; 400 when `parts` is empty |
@@ -78,7 +80,7 @@ project runs, and the app window's profile always, since the app is running.
 | GET | `/api/projects` | – | `[ProjectSummary]`, newest first |
 | POST | `/api/projects` | `{ topic, notes?, format?, target_seconds?, voice?, autopilot?, caption_preset?, extra_formats? }` | `Project` (the pipeline starts right away) |
 | GET | `/api/projects/{id}` | – | `Project` |
-| PATCH | `/api/projects/{id}` | any of `{ topic, notes, voice, autopilot, format, target_seconds, chosen_hook, script_text, title, description, hashtags, caption_preset, extra_formats }` | `Project` |
+| PATCH | `/api/projects/{id}` | any of `{ topic, notes, voice, autopilot, format, target_seconds, chosen_hook, script_text, title, description, hashtags, caption_preset, extra_formats, pronunciations }` | `Project` |
 | DELETE | `/api/projects/{id}` | – | `204` |
 | POST | `/api/projects/{id}/run` | `{ from?: Stage, only?: bool }` | `202 Project` |
 | POST | `/api/projects/{id}/cancel` | – | `202 Project` |
@@ -90,6 +92,13 @@ project runs, and the app window's profile always, since the app is running.
 out) uses `video.caption_preset` from the config. `extra_formats` lists the
 other formats to render from the same edit; the main format and duplicates
 are dropped.
+
+`Pronunciation` is `{ word, say?, ipa?, case_sensitive? }`: exactly one of `say`
+(a respelling or phrase the voice reads, captions keep `word`) or `ipa`
+(Kokoro phonemes, a single word). `word` matches a whole word or phrase,
+ignoring case unless `case_sensitive` is true. `PATCH /api/projects/{id}`
+also takes `pronunciations` (the full list, replaced); it does not reset
+any stage and is used the next time the voiceover runs.
 
 `ProjectSummary`:
 `{ id, topic, created_at, updated_at, format, running, stages: [StageState], title, duration_s, video_url, thumb_url, kind, published: [PublishRecord] }`.
