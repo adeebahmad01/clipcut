@@ -50,11 +50,99 @@ pub struct Project {
     pub extra_formats: Vec<Format>,
     #[serde(default)]
     pub published: Vec<PublishRecord>,
+    /// Words this project says differently from the spelling, on top of the
+    /// global dictionary in `pronunciations.toml`.
+    #[serde(default)]
+    pub pronunciations: Vec<PronunciationEntry>,
     #[serde(default)]
     pub kind: ProjectKind,
     /// The long video a clip project was cut from.
     #[serde(default)]
     pub clip: Option<ClipSource>,
+}
+
+/// How one word or phrase is spoken, while captions keep the real spelling.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PronunciationEntry {
+    /// The word or phrase as it is written in the script.
+    #[serde(alias = "key")]
+    pub word: String,
+    /// A respelling the voice reads instead, e.g. `"Ny-AR-luh-thoh-tep"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<String>,
+    /// Phonemes in Kokoro's set, used as-is instead of a respelling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ipa: Option<String>,
+    /// Match the capital letters exactly; the default ignores case.
+    #[serde(default)]
+    pub case_sensitive: bool,
+}
+
+impl PronunciationEntry {
+    /// The words of `word`, split on whitespace.
+    pub fn words(&self) -> impl Iterator<Item = &str> {
+        self.word.split_whitespace()
+    }
+}
+
+/// A pronunciation entry that is usable: one target word or phrase, and
+/// exactly one way to say it. Returns the trimmed, normalised entry.
+pub fn validate_pronunciation(entry: &PronunciationEntry) -> anyhow::Result<PronunciationEntry> {
+    let word = entry.word.split_whitespace().collect::<Vec<_>>().join(" ");
+    anyhow::ensure!(!word.is_empty(), "the word cannot be empty");
+    anyhow::ensure!(word.chars().count() <= 80, "the word is too long");
+    let say = entry
+        .say
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let ipa = entry
+        .ipa
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    anyhow::ensure!(
+        say.is_some() != ipa.is_some(),
+        "give either a respelling or phonemes for {word:?}, not both"
+    );
+    if let Some(s) = say {
+        anyhow::ensure!(s.chars().count() <= 120, "the respelling is too long");
+        anyhow::ensure!(
+            !s.contains(['[', ']']),
+            "phonemes go in `ipa`; write the respelling with plain letters"
+        );
+    }
+    if let Some(p) = ipa {
+        anyhow::ensure!(p.chars().count() <= 120, "the phonemes are too long");
+        anyhow::ensure!(
+            entry.word.split_whitespace().count() == 1,
+            "phonemes take one word; use a respelling for a phrase"
+        );
+    }
+    Ok(PronunciationEntry {
+        word,
+        say: say.map(str::to_string),
+        ipa: ipa.map(str::to_string),
+        case_sensitive: entry.case_sensitive,
+    })
+}
+
+/// Checks a whole list and removes entries that repeat an earlier word.
+pub fn validate_pronunciations(
+    entries: &[PronunciationEntry],
+) -> anyhow::Result<Vec<PronunciationEntry>> {
+    anyhow::ensure!(entries.len() <= 500, "at most 500 pronunciations");
+    let mut out: Vec<PronunciationEntry> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let entry = validate_pronunciation(entry)?;
+        if !out
+            .iter()
+            .any(|e| e.word == entry.word && e.case_sensitive == entry.case_sensitive)
+        {
+            out.push(entry);
+        }
+    }
+    Ok(out)
 }
 
 fn yes() -> bool {
@@ -538,6 +626,7 @@ impl Project {
             caption_preset: None,
             extra_formats: Vec::new(),
             published: Vec::new(),
+            pronunciations: Vec::new(),
             kind: ProjectKind::Story,
             clip: None,
         }

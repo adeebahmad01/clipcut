@@ -484,6 +484,7 @@ fn project(dir: &Path, format: Format) -> Project {
         render: None,
         caption_preset: None,
         extra_formats: vec![],
+        pronunciations: vec![],
         published: vec![],
         kind: Default::default(),
         clip: None,

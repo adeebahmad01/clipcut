@@ -108,7 +108,7 @@ Write with a local or other model, speak and caption more languages, and find vi
 - [ ] **CC-053 Piper as a built-in voice**: Download and use Piper voices from the app for languages Kokoro does not cover, without a shell command. ([prompt](ROADMAP-PROMPTS.md#cc-053-piper-as-a-built-in-voice))
 - [ ] **CC-054 Optional ElevenLabs voices**: Use ElevenLabs voices with your own key if you want them, while the local voice stays the default. ([prompt](ROADMAP-PROMPTS.md#cc-054-optional-elevenlabs-voices))
 - [ ] **CC-055 Translate a finished video**: Make a copy of a video in another language that keeps its beats and visuals and only redoes the words and voice. ([prompt](ROADMAP-PROMPTS.md#cc-055-translate-a-finished-video))
-- [ ] **CC-056 Pronunciation dictionary**: Tell the voice how to say a name once, and the captions keep the real spelling. ([prompt](ROADMAP-PROMPTS.md#cc-056-pronunciation-dictionary))
+- [x] **CC-056 Pronunciation dictionary**: Tell the voice how to say a name once, and the captions keep the real spelling. ([prompt](ROADMAP-PROMPTS.md#cc-056-pronunciation-dictionary))
 - [ ] **CC-057 Blend voices in the app**: Mix two Kokoro voices with a slider and preview the result before you use it. ([prompt](ROADMAP-PROMPTS.md#cc-057-blend-voices-in-the-app))
 - [ ] **CC-058 Clip videos in any language**: Clip mode works with any caption language and keeps the clip's captions in that language. ([prompt](ROADMAP-PROMPTS.md#cc-058-clip-videos-in-any-language))
 - [ ] **CC-059 Local footage library**: Drop your own clips and photos into a folder and ClipCut searches them first for matching beats. ([prompt](ROADMAP-PROMPTS.md#cc-059-local-footage-library))

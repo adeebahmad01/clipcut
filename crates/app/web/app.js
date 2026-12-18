@@ -698,6 +698,72 @@ function toast(message, kind = 'info', ms = kind === 'error' ? 6000 : 3000) {
 }
 
 /** Promise-based confirm using <dialog>. */
+const PREVIEW_WORD = 'This word.';
+/** Hears a word with an entry that may not be saved yet. `check` returns a reason to refuse. */
+function sayButton(getBody, check = () => null) {
+  const button = h('button', { type: 'button', class: 'btn ghost sm say-btn', 'aria-label': 'Hear this pronunciation', 'aria-pressed': 'false', title: 'Hear it with the selected voice' }, icon('play'), 'Hear');
+  button.onclick = async () => {
+    if (voicePreview.button === button) { stopVoicePreview(); return; }
+    const why = check();
+    if (why) { toast(why); return; }
+    const body = getBody();
+    if (!body) return;
+    stopVoicePreview();
+    voicePreview.button = button;
+    const sequence = voicePreview.sequence;
+    button.disabled = true;
+    button.replaceChildren(spinner(), 'Hear');
+    try {
+      const blob = await api('POST', '/voices/preview', body);
+      if (sequence !== voicePreview.sequence || !button.isConnected) return;
+      voicePreview.url = URL.createObjectURL(blob);
+      const audio = voicePreview.audio = new Audio(voicePreview.url);
+      audio.onended = audio.onpause = () => { if (sequence === voicePreview.sequence) stopVoicePreview(); };
+      await audio.play();
+      if (sequence !== voicePreview.sequence) return;
+      button.replaceChildren(icon('stop'), 'Stop');
+      button.setAttribute('aria-pressed', 'true');
+    } catch (e) {
+      if (sequence === voicePreview.sequence) { stopVoicePreview(); toast(e.message, 'error'); }
+    } finally {
+      if (sequence === voicePreview.sequence) button.disabled = false;
+    }
+  };
+  return button;
+}
+const stopSay = () => { if ($('.say-btn[aria-pressed="true"]')) stopVoicePreview(); };
+
+/** Asks how to say `word`; resolves to the entry, or null when cancelled. */
+function pronunciationDialog(word, current) {
+  return new Promise((resolve) => {
+    const opener = document.activeElement;
+    const say = h('input', { class: 'input', value: current?.say || '', maxlength: 120, placeholder: 'Koh-KOR-oh', autofocus: true });
+    const ipa = h('input', { class: 'input', value: current?.ipa || '', maxlength: 120, placeholder: 'kɒkəɹoʊ' });
+    const form = h('form', { method: 'dialog', class: 'modal-body' },
+      h('h2', { id: 'dlg-title' }, 'Fix pronunciation'),
+      h('p', { class: 'muted' }, 'The voice will read this for ', h('strong', null, word), '. The captions keep the real spelling. Used the next time this project\'s voiceover runs.'),
+      h('label', { class: 'field-label', for: 'pron-say' }, 'Respelling'), Object.assign(say, { id: 'pron-say' }),
+      h('label', { class: 'field-label', for: 'pron-ipa' }, 'Kokoro phonemes (instead)'), Object.assign(ipa, { id: 'pron-ipa' }),
+      h('div', { class: 'modal-actions' },
+        h('button', { class: 'btn ghost', value: 'cancel' }, 'Cancel'),
+        h('button', { class: 'btn primary', value: 'ok' }, 'Save')));
+    const dlg = h('dialog', { class: 'modal', 'aria-labelledby': 'dlg-title' }, form);
+    dlg.addEventListener('close', () => {
+      document.body.classList.remove('dialog-open');
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      if (dlg.returnValue !== 'ok') return resolve(null);
+      const e = { word };
+      if (say.value.trim()) e.say = say.value.trim(); else if (ipa.value.trim()) e.ipa = ipa.value.trim();
+      else return resolve(null);
+      resolve(e);
+    });
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close('cancel'); });
+    document.body.append(dlg);
+    document.body.classList.add('dialog-open');
+    dlg.showModal();
+  });
+}
+
 function confirmDialog({ title, body, ok = 'Continue', danger = false }) {
   return new Promise((resolve) => {
     const opener = document.activeElement;
@@ -2002,7 +2068,7 @@ function ProjectView(id, initialTab) {
   return {
     el,
     projectId: id,
-    hasUnsaved: () => !!(state.project?.id === id && dirtyProject(ui, state.project)),
+    hasUnsaved: () => !!(state.project?.id === id && dirtyProject(ui, state.project)) || !!ui.pron?.dirty,
     setTab: (t) => { if (t) setTab(t, true); },
     update: render,
     unmount() {
@@ -2108,7 +2174,7 @@ const PANES = {
     const blocked = editBlocked(p.id) || beatsBusy(p.id);
     const later = ['beats', 'assets', 'voice', 'render'].some((x) => stageStatus(p, x) !== 'pending');
     const isClip = p.kind === 'clip';
-    patch(pane, JSON.stringify([s?.text, s?.draft, s?.title, s?.description, s?.hashtags, ui.showDraft, !!ui.meta, blocked, later, stageStatus(p, 'script'), p.target_seconds, isClip]), () => {
+    patch(pane, JSON.stringify([s?.text, s?.draft, s?.title, s?.description, s?.hashtags, ui.showDraft, !!ui.meta, blocked, later, stageStatus(p, 'script'), p.target_seconds, isClip, p.pronunciations]), () => {
       if (!s) return pendingPane(p, 'script', 'doc', 'Writing the script…', 'No script yet', 'The script is written after you pick a hook.');
       const draft = ui.scriptDraft ?? s.text;
       const stats = h('div', { class: 'script-stats' });
@@ -2117,6 +2183,26 @@ const PANES = {
       const save = h('button', { class: 'btn primary sm', type: 'button' }, icon('check'), 'Save script');
       const revert = h('button', { class: 'btn ghost sm', type: 'button' }, 'Revert');
       const ta = h('textarea', { class: 'script-editor', id: 'script-text', rows: 10, value: draft, disabled: blocked, spellcheck: 'true' });
+      // Selecting a word in the script offers to fix how it is said.
+      let selected = '';
+      const fix = h('button', { type: 'button', class: 'btn ghost sm', disabled: true, title: 'Select a word in the script first', onclick: async () => {
+        const word = selected.split(/\s+/).filter(Boolean).slice(0, 5).join(' ');
+        if (!word) return;
+        const existing = (p.pronunciations || []).find((e) => e.word.toLowerCase() === word.toLowerCase());
+        const entry = await pronunciationDialog(word, existing);
+        if (!entry) return;
+        const rest = (p.pronunciations || []).filter((e) => e !== existing);
+        if (await patchProject(p.id, { pronunciations: [...rest, entry] }, `“${word}” will be said as ${entry.say || 'your phonemes'}`)) update();
+      } }, icon('volume'), 'Fix pronunciation');
+      const syncFix = () => {
+        const text = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+        selected = /^[\p{L}\p{N}'’ .-]+$/u.test(text) ? text : '';
+        fix.disabled = blocked || !selected;
+        fix.title = selected ? `Say “${selected}” differently` : 'Select a word in the script first';
+      };
+      ta.addEventListener('keyup', syncFix);
+      ta.addEventListener('mouseup', syncFix);
+      ta.addEventListener('select', syncFix);
       const sync = () => {
         const w = words(ta.value);
         const secs = w / WORDS_PER_SECOND;
@@ -2141,8 +2227,19 @@ const PANES = {
         if (await patchProject(p.id, { script_text: ta.value.trim() }, 'Script saved')) { ui.scriptDraft = null; ui.edits = {}; ui.editing = null; update(); }
         else sync();
       };
-      sync();
+      sync(); syncFix();
 
+      const projectPron = (p.pronunciations || []).length
+        ? h('div', { class: 'card-inset pron-project' },
+          h('h3', null, 'Said differently in this project'),
+          h('ul', { class: 'pron-list' }, p.pronunciations.map((e) => h('li', { key: e.word },
+            h('strong', null, e.word), ' ', h('span', { class: 'muted' }, 'sounds like'), ' ', h('code', null, e.say || e.ipa),
+            sayButton(() => ({ voice: p.voice || state.config?.tts?.voice, text: e.word, pronunciation: e })),
+            h('button', { type: 'button', class: 'btn ghost sm icon-btn', 'aria-label': `Stop saying ${e.word} differently`, title: 'Remove', disabled: blocked, onclick: async () => {
+              if (await patchProject(p.id, { pronunciations: p.pronunciations.filter((x) => x !== e) }, `“${e.word}” uses the usual pronunciation again`)) update();
+            } }, icon('trash'))))),
+          h('p', { class: 'hint' }, 'Saved with the project, on top of Settings → Pronunciations.'))
+        : null;
       const meta = ui.meta || { title: s.title, description: s.description, hashtags: (s.hashtags || []).join(' ') };
       const metaField = (key, label, el) => h('div', { class: 'field' }, h('label', { class: 'field-label', for: `meta-${key}` }, label), el);
       const onMeta = (key) => (e) => { ui.meta = { ...meta, ...(ui.meta || {}), [key]: e.target.value }; metaSave.disabled = blocked || !dirtyProject(ui, p); update(); };
@@ -2187,7 +2284,8 @@ const PANES = {
         compare,
         h('div', { class: 'script-box' },
           h('label', { class: 'sr-only', for: 'script-text' }, 'Script'), ta,
-          h('div', { class: 'script-foot' }, h('div', { class: 'script-meter' }, stats, meter), h('div', { class: 'row gap' }, revert, save))),
+          h('div', { class: 'script-foot' }, h('div', { class: 'script-meter' }, stats, meter), h('div', { class: 'row gap' }, fix, revert, save))),
+        projectPron,
         metaBlock,
       ];
     });
@@ -2734,7 +2832,7 @@ function QueueView() {
 
 // ---------------------------------------------------------- settings view --
 
-const SETTINGS_TABS = [['setup', 'Setup', 'wrench'], ['keys', 'API keys', 'key'], ['prefs', 'Preferences', 'sliders'], ['youtube', 'YouTube', 'send'], ['storage', 'Storage', 'layers']];
+const SETTINGS_TABS = [['setup', 'Setup', 'wrench'], ['keys', 'API keys', 'key'], ['prefs', 'Preferences', 'sliders'], ['speech', 'Pronunciations', 'volume'], ['youtube', 'YouTube', 'send'], ['storage', 'Storage', 'layers']];
 const GCP = 'https://console.cloud.google.com';
 const SETUP_TARGETS = [
   ['yt-dlp', 'yt-dlp', 'Downloads short YouTube cuts. Standalone binary, no Python.'],
@@ -2755,6 +2853,7 @@ function SettingsView(initialTab) {
     h('div', { class: 'tabs-wrap' }, tabs), Object.values(panes));
 
   if (!state.keys) loadKeys();
+  if (!state.pron) loadPronunciations();
   refreshStatus();
   refreshYoutube();
 
@@ -2782,7 +2881,7 @@ function SettingsView(initialTab) {
       },
     }, icon(ic), label, t === 'setup' && state.status && !state.status.ready ? h('span', { class: 'count warn' }, state.status.checks.filter((c) => !c.ok && c.required !== false).length) : null)));
     for (const [t, pane] of Object.entries(panes)) pane.hidden = t !== ui.tab;
-    ({ setup: renderSetup, keys: renderKeys, prefs: renderPrefs, youtube: renderYoutube, storage: renderStorage })[ui.tab](panes[ui.tab]);
+    ({ setup: renderSetup, keys: renderKeys, prefs: renderPrefs, speech: renderSpeech, youtube: renderYoutube, storage: renderStorage })[ui.tab](panes[ui.tab]);
   }
 
   // ---- setup / doctor
@@ -2977,6 +3076,65 @@ function SettingsView(initialTab) {
         h('p', { class: 'muted sm foot-note' }, 'The same from a terminal: ', h('code', null, 'clipcut clean'), ' · data in ', h('code', null, r.home)),
       ];
     });
+  }
+
+  // ---- pronunciations
+  function renderSpeech(pane) {
+    const d = state.pron;
+    if (!d) return;
+    if (d.error && !d.entries) return errorState(d.error, loadPronunciations);
+    if (!ui.pron) ui.pron = { rows: d.entries.map((e) => ({ ...e })), added: [] };
+    const dirty = () => { ui.pron.dirty = true; draw(); };
+    const rowsBox = h('div', { class: 'pron-rows' });
+    const bar = h('div', { class: 'pron-bar' });
+    const speech = h('section', { class: 'card' });
+    const draw = () => {
+      const rows = ui.pron.rows;
+      rowsBox.replaceChildren(...rows.map((r, i) => {
+        const word = h('input', { class: 'input pron-word', value: r.word, maxlength: 80, placeholder: 'Kokoro', 'aria-label': 'Word as written', oninput: () => { r.word = word.value; dirty(); } });
+        const say = h('input', { class: 'input', value: r.say || '', maxlength: 120, placeholder: 'Koh-KOR-oh', 'aria-label': 'Respelling', oninput: () => { r.say = say.value; if (r.ipa) r.ipa = null; dirty(); } });
+        const ipa = h('input', { class: 'input', value: r.ipa || '', maxlength: 120, placeholder: 'kɒkəɹoʊ', 'aria-label': 'Kokoro phonemes', oninput: () => { r.ipa = ipa.value; if (r.say) r.say = null; dirty(); } });
+        const cs = h('input', { type: 'checkbox', checked: !!r.case_sensitive, id: `pron-cs-${i}`, onchange: () => { r.case_sensitive = cs.checked; dirty(); } });
+        const hear = sayButton(() => ({ voice: state.config?.tts?.voice, text: r.word || PREVIEW_WORD, pronunciation: body(r) }),
+          () => !r.word.trim() || !(r.say || r.ipa) ? 'Give a word and a respelling or phonemes first.' : null);
+        const del = h('button', { type: 'button', class: 'btn ghost sm icon-btn', title: 'Remove', 'aria-label': `Remove ${r.word || 'pronunciation'}`, onclick: () => { stopSay(); rows.splice(i, 1); dirty(); } }, icon('trash'));
+        return h('div', { class: 'pron-row' },
+          word,
+          h('span', { class: 'pron-arrow', 'aria-hidden': 'true' }, 'sounds like'),
+          say, h('span', { class: 'muted pron-or' }, 'or'), ipa,
+          h('label', { class: 'pron-cs', title: 'Match the capital letters exactly (the default ignores case)' }, cs, 'Aa'),
+          hear, del);
+      }));
+      if (!rows.length) rowsBox.append(h('p', { class: 'muted pron-empty' }, 'No words yet. Add the ones the voice gets wrong.'));
+      save.disabled = ui.pron.saving || !ui.pron.dirty;
+      bar.replaceChildren(
+        h('span', { class: 'muted sm' }, ui.pron.saving ? 'Saving…' : `${rows.length} of 500`),
+        h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { stopSay(); ui.pron.rows.push({ word: '', say: '', ipa: '', case_sensitive: false }); dirty(); requestAnimationFrame(() => rowsBox.querySelector('.pron-row:last-child .pron-word')?.focus()); } }, icon('plus'), 'Add a word'),
+        save);
+      pane._sig = null; update();
+    };
+    const body = (r) => { const e = { word: r.word.trim() }; if (r.say) e.say = r.say; else if (r.ipa) e.ipa = r.ipa; if (r.case_sensitive) e.case_sensitive = true; return e; };
+    const drawAll = () => {
+      speech.replaceChildren(
+        h('div', { class: 'svc-head' }, h('div', null,
+          h('h2', null, 'Words the voice says differently'),
+          h('p', { class: 'muted' }, 'Match the whole word in every script. The voice reads the respelling (or your Kokoro phonemes); the captions keep the real spelling.'))),
+          d.warnings?.length ? h('div', { class: 'callout warn' }, icon('alert'), h('div', null, d.warnings.map((w) => h('p', null, w)))) : null,
+          rowsBox,
+          h('p', { class: 'hint' }, 'A phrase like ', h('code', null, 'New York'), ' works too and is spoken as one. To use a different spelling for one project only, select the word in that project\'s script and choose ', h('strong', null, 'Fix pronunciation'), '. Saved in ', h('code', null, d.path || 'pronunciations.toml'), '. A project uses changes the next time its voiceover runs.'),
+          bar);
+    };
+    const save = h('button', { type: 'button', class: 'btn primary sm', disabled: true, onclick: async () => {
+      ui.pron.saving = true; draw();
+      try {
+        const saved = await api('PUT', '/pronunciations', { entries: ui.pron.rows.map(body) });
+        state.pron = { ...saved }; ui.pron = null; stopSay(); toast('Pronunciations saved'); drawAll(); draw();
+      } catch (e) { toast(e.message, 'error'); } finally { ui.pron && (ui.pron.saving = false); draw(); }
+    } }, icon('check'), 'Save');
+    drawAll(); draw();
+    pane.replaceChildren(h('div', { class: 'callout' }, icon('info'), h('div', null,
+      h('strong', null, 'Say it once, everywhere. '), 'Words here apply to every project. The same file is ', h('code', null, 'pronunciations.toml'), ' in ClipCut\'s data folder, so you can edit it by hand:'),
+      h('pre', { class: 'pron-file' }, '[Nyarlathotep]\nsay = "Ny-AR-luh-thoh-tep"\n\n[GB]\nipa = "dʒiː biː"\ncase_sensitive = true')), speech);
   }
 
   // ---- API keys
@@ -3352,6 +3510,15 @@ function SettingsView(initialTab) {
     update: render,
     unmount() { clearInterval(ui.yt.poll); ui.yt.client = ''; for (const sid of Object.keys(ui.keyEdits)) clearKeyDraft(sid); disposeTree(el); },
   };
+}
+
+let pronRequest = 0;
+async function loadPronunciations() {
+  const request = ++pronRequest;
+  try {
+    const d = await api('GET', '/pronunciations');
+    if (request === pronRequest) { state.pron = d; ui.pron = null; }
+  } catch (e) { if (request === pronRequest) state.pron = { entries: [], warnings: [], error: e.message }; }
 }
 
 async function loadKeys() {

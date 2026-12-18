@@ -103,8 +103,13 @@ Kokoro uses espeak-ng to turn words into sounds. Install it with
 `brew install espeak-ng`.
 
 **A word is pronounced wrong.**
-Spell it the way it sounds in the script, for example "Ny-AR-luh-thoh-tep".
-The captions use the same text, so keep the change small.
+Add it under Settings → Pronunciations with the way it sounds, for example
+`Nyarlathotep` → "Ny-AR-luh-thoh-tep". The voice reads the respelling and the
+captions keep the real spelling. For one project only, select the word in
+that project's script and choose "Fix pronunciation". Both are used the
+next time the voiceover runs, so run the Voice stage again. The file is
+`pronunciations.toml` in ClipCut's data folder (`clipcut config --path`
+shows the folder); Settings lists any lines in it that ClipCut skipped.
 
 ## Search
 

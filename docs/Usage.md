@@ -740,6 +740,30 @@ keys are resting after a rate limit and which were rejected as invalid.
 [What each key adds and what works without it](../README.md#free-api-keys-optional)
 is in the README.
 
+### Pronunciations
+
+When the voice gets a name wrong, open Settings → Pronunciations and add the
+word with the way it sounds, for example `Kokoro` → "Koh-KOR-oh". Every
+project then says it that way, while the captions keep the real spelling.
+A phrase such as `New York` works too and is spoken as one. With Kokoro you
+can give phonemes (such as `kɒkəɹoʊ`) instead of a respelling; "Hear" plays
+the entry with the selected voice.
+
+The list is `pronunciations.toml` in ClipCut's data folder, which you can
+also edit by hand:
+
+```toml
+[Nyarlathotep]
+say = "Ny-AR-luh-thoh-tep"
+
+[GB]
+ipa = "dʒiː biː"
+case_sensitive = true
+```
+
+To change a word in one project only, select it in that project's script and
+choose "Fix pronunciation". Changes apply the next time the voiceover runs.
+
 ### Listing and hearing voices
 
 `clipcut voices` lists the narration voices that `--voice` and `tts.voice`

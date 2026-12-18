@@ -477,9 +477,10 @@ async fn run_stage(
             tokio::fs::create_dir_all(ProjectPaths(&dir).voice()).await?;
             let track = svc
                 .tts
-                .synthesize(
+                .synthesize_with(
                     &script.sentences,
                     project.voice.as_deref(),
+                    &project.pronunciations,
                     &dir,
                     &out,
                     progress,
