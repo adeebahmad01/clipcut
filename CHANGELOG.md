@@ -22,6 +22,16 @@ follow [Semantic Versioning](https://semver.org/).
   [CONTRIBUTING.md](CONTRIBUTING.md#working-on-the-ui) lists the `MOCK_*`
   flags.
 
+- Keyboard shortcuts: `?` lists the keys, `g h` / `g q` / `g s` jump to
+  Projects, the Queue and Settings, `j` / `k` step through the beat sheet,
+  `Enter` opens the selected beat, `r` re-runs a stage, `c` continues the
+  pipeline, `Ctrl+Enter` submits the project form and `Space` plays the
+  voiceover. Switch them off under Settings → Preferences → Interface.
+  (CC-022)
+
+- The mock server's `POST /projects` no longer crashes on a mistyped map
+  key.
+
 ### Changed
 
 - CI now fails on unformatted code or any Clippy warning. The workspace is

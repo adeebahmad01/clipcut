@@ -1330,7 +1330,7 @@ async function api(req, res, url) {
         target_seconds: q.target_seconds || config.video.target_seconds, voice: q.voice || null, autopilot: q.autopilot ?? true,
         caption_preset: q.caption_preset || null, extra_formats: [...new Set(q.extra_formats || [])].filter((f) => f !== (q.format || config.video.format)),
       });
-      projects.set(pid, p);
+      projects.set(p.id, p);
       run(p);
       return json(res, 200, p);
     }

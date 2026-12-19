@@ -64,7 +64,7 @@ Let you shape the cut by hand in the browser, check it quickly before the final 
 - [ ] **CC-019 Trim YouTube cuts by hand**: Nudge where a YouTube moment starts when the automatic cut lands a little early or late. ([prompt](ROADMAP-PROMPTS.md#cc-019-trim-youtube-cuts-by-hand))
 - [ ] **CC-020 Crop and pan stills**: Drag a box on an image or screenshot to choose what the camera zooms toward. ([prompt](ROADMAP-PROMPTS.md#cc-020-crop-and-pan-stills))
 - [ ] **CC-021 Undo and redo edits**: Step back through script, hook and beat edits on a project, even after a reload. ([prompt](ROADMAP-PROMPTS.md#cc-021-undo-and-redo-edits))
-- [ ] **CC-022 Keyboard shortcuts**: Play, step through beats, re-run a stage and continue the pipeline from the keyboard, with a `?` overlay that lists the keys. ([prompt](ROADMAP-PROMPTS.md#cc-022-keyboard-shortcuts))
+- [x] **CC-022 Keyboard shortcuts**: Play, step through beats, re-run a stage and continue the pipeline from the keyboard, with a `?` overlay that lists the keys. ([prompt](ROADMAP-PROMPTS.md#cc-022-keyboard-shortcuts))
 - [ ] **CC-023 Fast preview render**: A low-resolution preview renders in a fraction of the time, so you can check the edit before the full render. ([prompt](ROADMAP-PROMPTS.md#cc-023-fast-preview-render))
 - [ ] **CC-024 GPU video encoding**: Encode with NVENC, VAAPI, Quick Sync or VideoToolbox when ffmpeg has them, falling back to x264. ([prompt](ROADMAP-PROMPTS.md#cc-024-gpu-video-encoding))
 - [ ] **CC-025 Render only new formats**: Adding an extra format renders just that one and keeps the videos that are already up to date. ([prompt](ROADMAP-PROMPTS.md#cc-025-render-only-new-formats))
