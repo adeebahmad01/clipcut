@@ -9,6 +9,7 @@
 - [Clip a long video](#clip-a-long-video)
 - [The queue](#the-queue)
 - [Publish to YouTube](#publish-to-youtube)
+- [Keyboard shortcuts](#keyboard-shortcuts)
 - [The command line](#the-command-line)
 - [Projects on disk](#projects-on-disk)
 - [Sound effects and music](#sound-effects-and-music)
@@ -308,6 +309,30 @@ with its link. Publishing the same render again uploads a second copy.
 
 TikTok isn't supported: its posting API only lets unaudited apps post
 privately. Download the 9:16 MP4 and upload it in the TikTok app.
+
+## Keyboard shortcuts
+
+The app can be driven from the keyboard. Press `?` to open an overlay that
+lists every key; press `?` or `Esc` to close it.
+
+| Key | Action |
+| --- | --- |
+| `?` | Show or hide the shortcut list |
+| `g` then `h` | Go to Projects |
+| `g` then `q` | Go to the Queue |
+| `g` then `s` | Go to Settings |
+| `/` | Jump to the search box |
+| `j` / `k` | Select the next or previous beat in the beat sheet |
+| `Enter` | Open the selected beat |
+| `r` | Re-run the stage of the open beat or drawer |
+| `c` | Continue the pipeline when it is waiting for you |
+| `Ctrl+Enter` (`Cmd+Enter` on macOS) | Submit the project form |
+| `Space` | Play or pause the voiceover in the open beat |
+| `Esc` | Close the open drawer, dialog or beat editor |
+
+Single-key shortcuts are ignored while you type in a text field. To turn
+them off, switch off **Keyboard shortcuts** under Settings →
+Preferences → Interface.
 
 ## The command line
 

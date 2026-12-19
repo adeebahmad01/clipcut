@@ -787,6 +787,128 @@ function confirmDialog({ title, body, ok = 'Continue', danger = false }) {
   });
 }
 
+// ------------------------------------------------------ keyboard shortcuts --
+
+const SHORTCUTS_KEY = 'cc-shortcuts';
+const shortcutsEnabled = () => localStorage.getItem(SHORTCUTS_KEY) !== '0';
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+const modLabel = isMac ? '⌘' : 'Ctrl';
+const onHome = () => currentRoute.name === 'home';
+const onProject = () => currentRoute.name === 'project';
+const notFound = (what) => () => toast(what);
+
+/**
+ * Every shortcut, in the order the `?` list shows them. `keys` is what to
+ * press (a key, or a letter followed by another), `when` limits it to a page,
+ * and `inField` lets a chord work while the focus is in a text box.
+ */
+const SHORTCUTS = [
+  { section: 'Anywhere', keys: ['?'], label: 'Show the keyboard shortcuts', run: () => shortcutsDialog() },
+  { section: 'Anywhere', keys: ['g', 'h'], label: 'Go to Projects', run: () => { location.hash = '#/'; } },
+  { section: 'Anywhere', keys: ['g', 'q'], label: 'Go to the Queue', run: () => { location.hash = '#/queue'; } },
+  { section: 'Anywhere', keys: ['g', 's'], label: 'Go to Settings', run: () => { location.hash = '#/settings'; } },
+  { section: 'Anywhere', keys: ['/'], label: 'Search your projects (or type a topic)', when: onHome,
+    run: () => ($('#project-search:not([hidden])') || $('#topic'))?.focus() },
+  { section: 'Anywhere', keys: ['Esc'], label: 'Close the open editor or dialog', when: onProject,
+    run: () => currentView.keys?.escape?.() },
+  { section: 'Projects', keys: [modLabel, 'Enter'], label: 'Make the video', when: onHome, inField: true,
+    run: () => { const b = $('.composer:not([hidden]) .make-btn'); if (b) b.click(); } },
+  { section: 'Project', keys: ['Space'], label: 'Play or pause the video (or the voiceover)', when: onProject,
+    run: () => togglePlay() },
+  { section: 'Project', keys: ['j'], label: 'Next beat', when: onProject, run: () => currentView.keys?.selectBeat(1) },
+  { section: 'Project', keys: ['k'], label: 'Previous beat', when: onProject, run: () => currentView.keys?.selectBeat(-1) },
+  { section: 'Project', keys: ['Enter'], label: 'Swap the visual on the selected beat', when: onProject,
+    run: () => currentView.keys?.openBeat() },
+  { section: 'Project', keys: ['r'], label: 'Re-run the stage you are looking at (asks first)', when: onProject,
+    run: () => currentView.keys?.rerunStage() },
+  { section: 'Project', keys: ['c'], label: 'Continue the paused pipeline', when: onProject, run: () => currentView.keys?.continueRun() },
+];
+
+/** Plays or pauses the final video, the voiceover, or the voice preview. */
+function togglePlay() {
+  const media = $('.preview video.final, .voice-wrap audio');
+  if (media) { media.paused ? media.play().catch(() => {}) : media.pause(); return; }
+  if (voicePreview.audio) { stopVoicePreview(); return; }
+  toast('Nothing to play yet. The video appears once it has rendered.');
+}
+
+/** The `?` list, built from SHORTCUTS so it cannot drift from the keys. */
+function shortcutsDialog() {
+  document.querySelector('dialog.shortcuts[open]')?.close();
+  const opener = document.activeElement;
+  const sections = [...new Set(SHORTCUTS.map((s) => s.section))];
+  // g then h shows as "g then h"; Ctrl/⌘ + Enter shows as a chord.
+  const kbd = (keys) => [h('kbd', null, keys[0]), keys[1]
+    ? [h('span', { class: 'sc-then' }, keys[0] === modLabel ? '+' : 'then'), h('kbd', null, keys[1])] : null];
+  const dlg = h('dialog', { class: 'modal shortcuts', 'aria-labelledby': 'dlg-title' },
+    h('div', { class: 'modal-body' },
+      h('h2', { id: 'dlg-title' }, 'Keyboard shortcuts'),
+      sections.map((name) => h('section', { class: 'sc-sec' },
+        h('h3', { class: 'muted sm' }, name),
+        h('dl', { class: 'sc-list' }, SHORTCUTS.filter((s) => s.section === name).map((s) =>
+          h('div', { class: 'sc-row' }, h('dt', null, kbd(s.keys)), h('dd', null, s.label)))))),
+      h('p', { class: 'muted sm' }, 'Keys wait while you type. Turn them off under Settings → Preferences.'),
+      h('div', { class: 'modal-actions' }, h('button', { type: 'button', class: 'btn ghost', autofocus: true, onclick: () => dlg.close() }, 'Close'))));
+  dlg.addEventListener('close', () => {
+    document.body.classList.remove('dialog-open');
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    dlg.remove();
+  });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  document.body.append(dlg);
+  document.body.classList.add('dialog-open');
+  dlg.showModal();
+}
+
+/** The element being typed in, if any: single-key shortcuts leave it alone. */
+function textfield() {
+  const active = document.activeElement;
+  return active?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+}
+
+let pendingG = 0;
+function onShortcutKey(e) {
+  if (e.altKey || e.defaultPrevented) return;
+  const open = document.querySelector('dialog[open]');
+  if (open) {
+    if (open.matches('.shortcuts') && e.key === '?') { e.preventDefault(); open.close(); }
+    return;
+  }
+  if (!shortcutsEnabled()) return;
+  const press = (s) => {
+    if (s.when && !s.when()) return notFound('That key works on another page. Press g h, g q or g s to move.')();
+    s.run();
+  };
+  const bare = !e.ctrlKey && !e.metaKey;
+
+  // Ctrl+Enter (⌘+Enter on a Mac) works inside a text box; other keys wait.
+  if (e.key === 'Enter' && (isMac ? e.metaKey : e.ctrlKey)) {
+    const s = SHORTCUTS.find((x) => x.inField && x.when?.());
+    if (s) { e.preventDefault(); s.run(); }
+    return;
+  }
+  if (!bare || textfield()) return;
+  // `e.key` names: ' ' is Space, Escape is Esc, and a letter ignores Caps Lock.
+  const key = e.key === ' ' ? 'Space' : e.key === 'Escape' ? 'Esc' : e.key.length === 1 ? e.key.toLowerCase() : e.key;
+
+  // `g` waits a moment for its second letter.
+  if (pendingG && Date.now() - pendingG < 1200) {
+    pendingG = 0;
+    const s = SHORTCUTS.find((x) => x.keys[0] === 'g' && x.keys[1] === key);
+    if (s) { e.preventDefault(); press(s); }
+    return;
+  }
+  if (key === 'g') { pendingG = Date.now(); return; }
+
+  const s = SHORTCUTS.find((x) => x.keys.length === 1 && x.keys[0] === key);
+  if (!s) return;
+  // A button or link already answers Space and Enter.
+  if ((key === 'Space' || key === 'Enter') && e.target.closest?.('button, a, summary, video, audio, [role="button"], [role="tab"]')) return;
+  e.preventDefault();
+  press(s);
+}
+document.addEventListener('keydown', onShortcutKey);
+
 // ---------------------------------------------------------- shared widgets --
 
 const spinner = (cls = '') => h('span', { class: `spinner ${cls}`, role: 'progressbar', 'aria-label': 'Working' });
@@ -1582,6 +1704,7 @@ function ProjectView(id, initialTab) {
     tab: initialTab || null, manualTab: !!initialTab, editing: null, edits: {},
     scriptDraft: null, showDraft: false, meta: null, drawer: null, details: false, projectDraft: null,
     pub: { privacy: null, at: '', format: null },
+    sel: null, // the beat j/k selected
   };
   if (state.project?.id !== id) state.project = null;
   state.projectError = null;
@@ -1871,6 +1994,7 @@ function ProjectView(id, initialTab) {
           h('span', { class: 'step-aside' }, running ? pct(prog) : took)),
         canRerun ? h('button', {
           type: 'button', class: 'icon-btn sm step-rerun', 'aria-label': `Re-run from ${STAGE_LABEL[s.stage]}`, title: `Re-run from ${STAGE_LABEL[s.stage]}`,
+          'data-stage': s.stage,
           disabled: blocked,
           onclick: async () => {
             const later = st.list.slice(i).some((x) => x.status === 'done');
@@ -2057,13 +2181,40 @@ function ProjectView(id, initialTab) {
     }
   }
 
-  const onKey = (e) => {
-    if (e.key === 'Escape' && ui.editing && !document.querySelector('dialog[open]')) {
-      ui.editing = null;
-      update();
-    }
+  // Keyboard shortcuts (the "Project" rows of SHORTCUTS).
+  const selectBeat = (step) => {
+    const beats = state.project?.beats || [];
+    if (!beats.length) return toast('No beats yet. They appear after the script.');
+    const at = beats.findIndex((b) => b.id === ui.sel);
+    ui.sel = beats[step > 0 ? Math.min(at + 1, beats.length - 1) : Math.max(at - 1, 0)].id;
+    if (ui.tab !== 'visuals') setTab('visuals');
+    update();
+    const row = $(`#beat-${CSS.escape(ui.sel)}`);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
   };
-  document.addEventListener('keydown', onKey);
+  const openBeat = () => {
+    const b = state.project?.beats.find((x) => x.id === ui.sel);
+    if (!b) return selectBeat(1);
+    if (state.project.kind === 'clip') return toast('A clip’s footage is its own moment. Change its captions or format in Clip details.');
+    if (editBlocked(id) || beatsBusy(id) || state.busy.has(`${id}/${b.id}`)) return toast('Finish the pipeline and visual changes first.');
+    openSwap(id, b.id, ui);
+  };
+  const rerunStage = () => {
+    const stage = Object.keys(STAGE_TAB).find((s) => STAGE_TAB[s] === ui.tab);
+    const btn = stage && $(`.step-rerun[data-stage="${stage}"]:not([disabled])`);
+    if (!btn) return toast(ui.tab === 'activity' ? 'Open a stage first, then press r.' : `${STAGE_LABEL[stage] || 'That stage'} can’t be re-run right now.`);
+    btn.click();
+  };
+  const continueRun = () => {
+    const btn = $('.controls .btn.primary:not([disabled])');
+    if (btn) btn.click(); else toast('Nothing to continue right now.');
+  };
+  const escape = () => {
+    if (ui.editing) { delete ui.edits[ui.editing]; ui.editing = null; update(); return; }
+    if (state.project && (ui.projectDraft || dirtyProject(ui, state.project))) return toast('Save or revert your project details first.');
+    if (ui.details) { ui.details = false; update(); }
+  };
 
   return {
     el,
@@ -2071,8 +2222,8 @@ function ProjectView(id, initialTab) {
     hasUnsaved: () => !!(state.project?.id === id && dirtyProject(ui, state.project)) || !!ui.pron?.dirty,
     setTab: (t) => { if (t) setTab(t, true); },
     update: render,
+    keys: { selectBeat, openBeat, rerunStage, continueRun, escape },
     unmount() {
-      document.removeEventListener('keydown', onKey);
       ui.drawer?.close();
       disposeTree(el);
       document.title = 'ClipCut';
@@ -2374,7 +2525,7 @@ const PANES = {
       const key = `${p.id}/${b.id}`;
       const lv = state.beatLive.get(key);
       const fresh = lv && now - lv.at < 4000 ? lv.message : '';
-      return JSON.stringify([b, state.busy.get(key), fresh, ui.editing === b.id, editBlocked(p.id), ui.edits[b.id]?.kind, p.format, p.kind]);
+      return JSON.stringify([b, state.busy.get(key), fresh, ui.editing === b.id, editBlocked(p.id), ui.edits[b.id]?.kind, p.format, p.kind, ui.sel === b.id]);
     }, (b) => beatRow(p, b, ui, now));
     ui.drawer?.render();
   },
@@ -2404,7 +2555,8 @@ function beatRow(p, b, ui, now) {
   // A clip's footage is the source moment itself; only its styling is editable.
   const fixed = p.kind === 'clip';
 
-  return h('article', { class: `beat st-${b.status} ${b.locked ? 'is-locked' : ''} ${working ? 'is-busy' : ''}`, 'aria-label': `Beat ${b.id}` },
+  return h('article', { id: `beat-${b.id}`, class: `beat st-${b.status} ${b.locked ? 'is-locked' : ''} ${working ? 'is-busy' : ''} ${ui.sel === b.id ? 'is-selected' : ''}`,
+    tabindex: -1, 'aria-label': `Beat ${b.id}`, 'aria-current': ui.sel === b.id ? 'true' : null },
     h('div', { class: `beat-media ${fmtClass(p.format)}` },
       beatMedia(p.id, b, 'media'),
       v.on_screen_text && (b.asset || v.kind !== 'text') ? h('span', { class: 'ost-overlay' }, v.on_screen_text) : null,
@@ -3495,6 +3647,9 @@ function SettingsView(initialTab) {
         select('publish', 'category_id', 'Category', YT_CATEGORIES.some(([v]) => v === c.publish.category_id) ? YT_CATEGORIES : [...YT_CATEGORIES, [c.publish.category_id, `Category ${c.publish.category_id}`]],
           'The YouTube category every upload gets.'),
         h('div', { class: 'field span' }, sw('publish', 'made_for_kids', 'Made for kids', 'Declares uploads as made for kids (COPPA). Comments and personalized ads are turned off'))) : null,
+      group('Interface', 'sliders', 'Kept by this browser, not in config.toml.',
+        h('div', { class: 'field span' }, toggle({ label: 'Keyboard shortcuts', checked: shortcutsEnabled(), hint: `Press ? in the app to see them. Off leaves every key to the page.`,
+          onchange: (v) => localStorage.setItem(SHORTCUTS_KEY, v ? '1' : '0') }))),
       h('div', { class: 'savebar' },
         h('span', null, 'Unsaved changes'),
         h('div', { class: 'row gap' },
