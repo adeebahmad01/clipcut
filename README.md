@@ -149,9 +149,10 @@ spent when they come up short:
   never asked for videos. See [search](docs/Configuration.md#search).
 - **GIFs** search Tenor's public pages and image search before GIPHY and
   Tenor.
-- **Photos** search web images, Wikimedia and Openverse before Pexels and
-  Unsplash. When the search terms name a Wikipedia article, its lead photo
-  is offered first if it is a freely licensed Commons file.
+- **Photos** search web images, Wikimedia, Openverse and, for space and
+  science topics, NASA's Image and Video Library before Pexels and Unsplash.
+  When the search terms name a Wikipedia article, its lead photo is offered
+  first if it is a freely licensed Commons file.
 - **Stock video** starts with Wikimedia Commons, then Pexels and Pixabay,
   and keeps Commons ahead of the commercial services. Stock is only used
   when nothing else fits a beat.
@@ -164,14 +165,18 @@ the page it came from. Pexels, Pixabay and Unsplash lines include the
 photographer, and Pexels and Unsplash require that credit under their
 licenses, so keep the file with the video. Results from Wikimedia and
 Openverse (including Wikipedia lead photos) carry their own license; ClipCut marks anything it cannot read a
-permissive license for as needing review before you use it.
+permissive license for as needing review before you use it. NASA lines point
+to NASA's media use guidelines instead: the library has no license field, so
+ClipCut only offers a photo when its record names a NASA center and a NASA
+or unstated creator and never mentions another party, a license, a logo or
+an insignia. Read the guidelines before publishing.
 
 **Where keys live.** In `keys.json` in ClipCut's data directory, readable
 only by your user. They are never written into a project, a video, a report
 or a URL, and `clipcut keys` shows each one masked to its last four
 characters.
 
-Imgflip memes, Wikimedia and Openverse images, Iconify icons, SearXNG,
+Imgflip memes, Wikimedia, Openverse and NASA images, Iconify icons, SearXNG,
 DuckDuckGo and YouTube need no keys.
 
 ## Docs

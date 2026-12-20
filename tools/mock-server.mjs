@@ -274,6 +274,40 @@ async function sourceMock(req, res, url) {
     user: { name: 'Fixture Creator' }, links: { html: `${article}?unsplash=1`, download_location: 'https://api.unsplash.com/photos/fixture/download' },
   }] });
   if (p === '/unsplash/photos/fixture/download') return json(res, 200, { url: image });
+  // NASA Image and Video Library: `GET /search?q=…` and each item's
+  // `collection.json`. `mock-thirdparty` is an ESA photo hosted by NASA,
+  // `mock-logo` an emblem, `mock-outsider` a creator who is not NASA and
+  // `mock-manifest-fail` an item whose manifest will not load.
+  if (service === 'nasa') {
+    const manifestPath = p.match(/^\/nasa\/image\/([^/]+)\/collection\.json$/);
+    if (manifestPath) {
+      if (manifestPath[1].includes('manifest-fail')) return err(res, 500, 'fixture manifest unavailable');
+      const b = `${base}/sources-mock/nasa/${manifestPath[1]}/${manifestPath[1]}`;
+      return json(res, 200, [`${b}~orig.jpg`, `${b}~large.jpg`, `${b}~thumb.jpg`, 'https://evil.example/PIA-fixture.jpg',
+        `http://images-assets.nasa.gov/image/${manifestPath[1]}/${manifestPath[1]}~orig.tif`]);
+    }
+    if (p === '/nasa/search') {
+      const one = (i, over = {}) => {
+        const id = `mars-rover-${i}`;
+        return { href: `https://images-assets.nasa.gov/image/${id}/collection.json`,
+          data: [{ nasa_id: id, title: `Mars rover fixture ${i}`, media_type: 'image', center: 'JPL',
+            date_created: '2015-06-01T00:00:00Z', description: 'Synthetic fixture, not real NASA content.',
+            keywords: ['Mars', 'Rover'], secondary_creator: 'NASA/JPL-Caltech', ...over }],
+          links: [
+            { href: `https://images-assets.nasa.gov/image/${id}/${id}~thumb.jpg`, rel: 'preview', render: 'image', width: 640, height: 426 },
+            { href: `https://images-assets.nasa.gov/image/${id}/${id}~large.jpg`, rel: 'canonical', render: 'image', width: 1920, height: 1279 },
+          ] };
+      };
+      if (q.includes('mock-thirdparty')) return json(res, 200, { collection: { items: [one(0, { secondary_creator: 'ESA/S. Corvaja' })] } });
+      if (q.includes('mock-outsider')) return json(res, 200, { collection: { items: [one(0, { secondary_creator: 'Walt Feimer' })] } });
+      if (q.includes('mock-logo')) return json(res, 200, { collection: { items: [one(0, { title: 'Mars Mission Insignia', keywords: ['Mars', 'insignia'] })] } });
+      if (q.includes('mock-video')) return json(res, 200, { collection: { items: [one(0, { media_type: 'video' })] } });
+      const items = empty ? [] : [one(0), one(1)];
+      if (q.includes('mock-manifest-fail')) items.unshift(one(0, { nasa_id: 'mars-manifest-fail' }));
+      return json(res, 200, { collection: { items, metadata: { total_hits: items.length } } });
+    }
+    if (/^\/nasa\/[^/]+\/[^/]+\.(jpg|png)$/.test(p)) return sendFile(req, res, path.join(SOURCE_MEDIA, 'image.png'));
+  }
   if (service === 'media') {
     const name = p.split('/').pop();
     if (['image.png', 'meme.png', 'video.mp4', 'audio.wav'].includes(name)) return sendFile(req, res, path.join(SOURCE_MEDIA, name));

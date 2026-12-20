@@ -621,6 +621,30 @@ pub(crate) fn credit_for(c: &Candidate) -> String {
             }
             format!("Wikipedia: {} ({})", parts.join(", "), c.page_url)
         }
+        "nasa" => {
+            let title = c
+                .title
+                .trim_end_matches(" (NASA Image and Video Library)")
+                .to_string();
+            let mut parts = vec![format!(
+                "{} — {}",
+                title,
+                if s("creator").is_empty() {
+                    s("center")
+                } else {
+                    s("creator")
+                }
+            )];
+            if !s("date_created").is_empty() {
+                parts.push(s("date_created").chars().take(10).collect());
+            }
+            parts.push(s("center"));
+            format!(
+                "NASA Image and Video Library: {} ({})",
+                parts.join(", "),
+                c.page_url
+            )
+        }
         "openverse" => {
             let mut parts = vec![c.title.clone()];
             for k in ["creator", "license"] {

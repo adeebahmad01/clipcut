@@ -8,6 +8,13 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Images from NASA's Image and Video Library for space, science and aviation
+  beats, no key needed. The library has no license field, so a photo is only
+  offered when its record names a NASA center and a NASA or unstated creator
+  and mentions no third party, license, logo or insignia; it is credited to
+  NASA's media use guidelines rather than marked public domain. Videos from
+  the library are not included yet. (CC-061, images)
+
 - A pronunciation dictionary: Settings → Pronunciations (or the new
   `pronunciations.toml` in the data folder) tells the voice how to say a
   word or phrase in every project, and selecting a word in a project's

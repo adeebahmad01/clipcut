@@ -49,6 +49,13 @@ project after each one, so any stage can be re-run from the UI or with
    For an image beat whose query names a Wikipedia article, the REST
 summary's lead image is offered first, but only if the file lives on
 Wikimedia Commons with a permissive declared license (`sources::wikipedia`).
+   A space, science or aviation query also searches NASA's Image and Video
+   Library (`sources::nasa`). Its records carry no license, so an item is
+   offered only when it names a NASA center, its creator is NASA or unstated,
+   and nothing in the record points at a third party, a license, a logo or an
+   insignia. What passes is credited to NASA's media guidelines, not marked
+   public domain, and only derivatives from NASA's own asset host are
+   downloaded.
 HTTP 429/5xx, yt-dlp's network errors) is fetched again after about 1 s
    and then 3 s, within 20 s of retries per beat, before the next candidate
    and then the next kind is tried.

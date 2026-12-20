@@ -1,7 +1,7 @@
 //! Finding and fetching visuals: SearXNG/DuckDuckGo web search, YouTube via
 //! yt-dlp (captions + exact 1-3 s sections, 5-180 s clips with audio), article
 //! capture with headless Chromium, GIPHY/Tenor GIFs, Imgflip meme templates,
-//! Pexels/Pixabay stock, Wikimedia/Openverse images and Iconify icons.
+//! Pexels/Pixabay stock, Wikimedia/Openverse/NASA images and Iconify icons.
 //! Topic ideas come from Google Trends RSS or news search.
 //!
 //! PUBLIC API CONTRACT — the app crate codes against these signatures.
@@ -21,6 +21,7 @@ mod health;
 mod icons;
 mod ideas;
 mod media;
+mod nasa;
 mod provenance;
 mod providers;
 mod search;
