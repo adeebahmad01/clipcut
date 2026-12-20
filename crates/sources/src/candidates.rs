@@ -349,6 +349,11 @@ impl Sources {
                                 "openverse",
                                 async move { s.openverse(&q3, limit).await },
                             ));
+                            let q4 = q.clone();
+                            v.push(boxed(
+                                "nasa",
+                                async move { s.nasa_images(&q4, limit).await },
+                            ));
                             return v;
                         }
                         if s.keys.has("pexels") {

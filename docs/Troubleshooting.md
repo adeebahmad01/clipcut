@@ -79,6 +79,15 @@ YouTube has flagged your IP. Sign in to YouTube in a browser on this
 machine and set `youtube.cookies_from_browser = "firefox"` (or `chrome`,
 `brave`, `edge`) so yt-dlp can use that session.
 
+**No NASA photo for a space beat.**
+NASA's library is only asked for space, science and aviation queries, and a
+photo is skipped when its record comes from outside NASA (another space
+agency, a university, a named photographer who isn't NASA), mentions a
+license, or is a logo, insignia or patch. The library going down, or every
+result being skipped, just leaves the beat to the other image sources. NASA
+photos are credited to NASA's media use guidelines rather than marked public
+domain, so read the linked page before publishing.
+
 **Downloads that used to work start failing.**
 YouTube changes often. Update yt-dlp with `clipcut setup yt-dlp`.
 
