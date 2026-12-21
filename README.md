@@ -153,8 +153,9 @@ spent when they come up short:
   science topics, NASA's Image and Video Library before Pexels and Unsplash.
   When the search terms name a Wikipedia article, its lead photo is offered
   first if it is a freely licensed Commons file.
-- **Stock video** starts with Wikimedia Commons, then Pexels and Pixabay,
-  and keeps Commons ahead of the commercial services. Stock is only used
+- **Stock video** starts with Wikimedia Commons, then NASA's library for a
+  space or science topic, then Pexels and Pixabay, and keeps the keyless
+  libraries ahead of the commercial services. Stock is only used
   when nothing else fits a beat.
 
 Each service's keys are asked for together, in the order above. All the
@@ -167,9 +168,9 @@ licenses, so keep the file with the video. Results from Wikimedia and
 Openverse (including Wikipedia lead photos) carry their own license; ClipCut marks anything it cannot read a
 permissive license for as needing review before you use it. NASA lines point
 to NASA's media use guidelines instead: the library has no license field, so
-ClipCut only offers a photo when its record names a NASA center and a NASA
-or unstated creator and never mentions another party, a license, a logo or
-an insignia. Read the guidelines before publishing.
+ClipCut only offers a photo or clip when its record names a NASA center
+and a NASA or unstated creator and never mentions another party, a license,
+a logo or an insignia. Read the guidelines before publishing.
 
 **Where keys live.** In `keys.json` in ClipCut's data directory, readable
 only by your user. They are never written into a project, a video, a report

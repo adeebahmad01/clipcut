@@ -1,4 +1,4 @@
-//! Exercise the NASA image source on its own.
+//! Exercise the NASA image and footage sources on their own.
 //!
 //! Against the mock server (offline, what CI can run):
 //!
@@ -23,8 +23,16 @@ const REJECTED: [&str; 3] = [
 ];
 
 fn image_plan(query: &str) -> VisualPlan {
+    plan(VisualKind::Image, query)
+}
+
+fn stock_plan(query: &str) -> VisualPlan {
+    plan(VisualKind::Stock, query)
+}
+
+fn plan(kind: VisualKind, query: &str) -> VisualPlan {
     VisualPlan {
-        kind: VisualKind::Image,
+        kind,
         query: query.to_string(),
         alt_queries: Vec::new(),
         on_screen_text: None,
@@ -99,6 +107,37 @@ async fn main() -> anyhow::Result<()> {
         }
         anyhow::ensure!(ok, "mock expectations not met");
     }
+    // `mars mock-video` is a footage record: offered as stock and downloadable.
+    let stock = sources
+        .candidates(VisualKind::Stock, &stock_plan("mars mock-video"), 8)
+        .await?;
+    let footage: Vec<Candidate> = stock
+        .iter()
+        .filter(|c| c.provider == "nasa")
+        .cloned()
+        .collect();
+    println!(
+        "stock for {:?}: {} candidates, {} from NASA",
+        "mars mock-video",
+        stock.len(),
+        footage.len()
+    );
+    if !live {
+        anyhow::ensure!(
+            footage.len() == 1 && footage[0].kind == VisualKind::Stock,
+            "mock footage not found: {footage:?}"
+        );
+        let a = sources
+            .fetch(&footage[0], &home.join("asset"), "nasa-video", None, None)
+            .await?;
+        println!(
+            "downloaded {} ({} s)\n  credit: {}",
+            a.path,
+            a.duration_s.unwrap_or(0.0),
+            a.credit
+        );
+    }
+
     let dest = home.join("asset");
     std::fs::create_dir_all(&dest)?;
     if let Some(c) = nasa.first() {

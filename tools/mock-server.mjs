@@ -276,9 +276,17 @@ async function sourceMock(req, res, url) {
   if (p === '/unsplash/photos/fixture/download') return json(res, 200, { url: image });
   // NASA Image and Video Library: `GET /search?q=…` and each item's
   // `collection.json`. `mock-thirdparty` is an ESA photo hosted by NASA,
-  // `mock-logo` an emblem, `mock-outsider` a creator who is not NASA and
+  // `mock-logo` an emblem, `mock-outsider` a creator who is not NASA,
   // `mock-manifest-fail` an item whose manifest will not load.
   if (service === 'nasa') {
+    const videoPath = p.match(/^\/nasa\/video\/([^/]+)\/collection\.json$/);
+    // `mock-video`: a footage record whose files live under /video (served from /media).
+    if (videoPath) return json(res, 200, [
+      `${base}/sources-mock/nasa/video/${videoPath[1]}/${videoPath[1]}~mobile.mp4`,
+      `http://images-assets.nasa.gov/video/${videoPath[1]}/${videoPath[1]}~mobile.mp4`,
+      `${base}/sources-mock/media/video.mp4`,
+    ]);
+    if (/^\/nasa\/video\/[^/]+\/[^/]+\.mp4$/.test(p)) return sendFile(req, res, path.join(SOURCE_MEDIA, 'video.mp4'));
     const manifestPath = p.match(/^\/nasa\/image\/([^/]+)\/collection\.json$/);
     if (manifestPath) {
       if (manifestPath[1].includes('manifest-fail')) return err(res, 500, 'fixture manifest unavailable');
