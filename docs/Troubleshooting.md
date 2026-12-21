@@ -84,7 +84,10 @@ NASA's library is only asked for space, science and aviation queries, and a
 photo is skipped when its record comes from outside NASA (another space
 agency, a university, a named photographer who isn't NASA), mentions a
 license, or is a logo, insignia or patch. The library going down, or every
-result being skipped, just leaves the beat to the other image sources. NASA
+result being skipped, just leaves the beat to the other image sources.
+The same goes for NASA footage on a stock beat, except that a clip longer
+than stock allows is only dropped after it is downloaded, so it shows up as
+a failed candidate rather than a skipped record. NASA
 photos are credited to NASA's media use guidelines rather than marked public
 domain, so read the linked page before publishing.
 

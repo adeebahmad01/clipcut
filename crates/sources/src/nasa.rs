@@ -3,7 +3,9 @@
 //! known NASA center, a creator that is NASA itself, and no text or keyword
 //! that points at a logo, an insignia or somebody else's material. Anything
 //! else is left out, and what passes is still labeled with NASA's media
-//! guidelines rather than as public domain.
+//! guidelines rather than as public domain. Videos pass the same check and
+//! are offered as stock footage, smallest MP4 first; the records carry no
+//! duration, so a clip too long for stock is dropped when it is downloaded.
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -121,6 +123,17 @@ pub(crate) struct Item {
     pub keywords: Vec<String>,
     /// Derivatives the record gives dimensions for.
     pub links: Vec<(String, u32, u32)>,
+    /// A video record rather than a photo. Missing in caches from before
+    /// videos were offered, so it defaults to false.
+    #[serde(default)]
+    pub is_video: bool,
+}
+
+impl Item {
+    /// Where the library keeps this item's files, under its own host.
+    fn folder(&self) -> &'static str {
+        if self.is_video { "video" } else { "image" }
+    }
 }
 
 impl Item {
@@ -158,16 +171,17 @@ fn clean(s: &str, max: usize) -> String {
     out
 }
 
-/// Images only, with an ID, a title and sized derivatives. Videos need a
-/// duration the search records do not carry, so they are left for later.
-pub(crate) fn parse_search(v: &Value, limit: usize) -> Vec<Item> {
+/// Images and videos with an ID, a title and sized derivatives. `videos`
+/// picks which kind: photos are offered as stills, footage as stock.
+pub(crate) fn parse_search(v: &Value, limit: usize, videos: bool) -> Vec<Item> {
+    let media_type = if videos { "video" } else { "image" };
     v["collection"]["items"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|i| {
             let d = &i["data"][0];
-            if d["media_type"].as_str() != Some("image") {
+            if d["media_type"].as_str() != Some(media_type) {
                 return None;
             }
             let id = d["nasa_id"].as_str()?.trim();
@@ -220,6 +234,7 @@ pub(crate) fn parse_search(v: &Value, limit: usize) -> Vec<Item> {
                     .take(40)
                     .collect(),
                 links,
+                is_video: videos,
             })
         })
         .take(limit * 4)
@@ -311,40 +326,77 @@ fn size_score(name: &str, dims: Option<(u32, u32)>) -> Option<u8> {
     )
 }
 
-/// The derivative to download from a manifest: the largest sized JPEG or PNG
-/// under `MAX_ORIGINAL_SIDE`, never a caption track, a metadata file or a
-/// file from another host or folder.
+/// Where a video file ranks: the smallest one first, since a beat shows only
+/// a second or two of it and the download is capped at 40 MB.
+fn video_size_score(name: &str) -> Option<u8> {
+    let (_, sized) = name.rsplit_once('~')?;
+    let sized = sized.rsplit_once('.').map_or(sized, |(s, _)| s);
+    Some(match sized {
+        "mobile" => 0,
+        "small" => 1,
+        "medium" => 2,
+        "preview" => 3,
+        "large" => 4,
+        "orig" => 5,
+        _ => return None,
+    })
+}
+
+/// A URL from a manifest that is served from NASA's own host under
+/// `/<folder>/<nasa_id>/`, over HTTPS (the manifest lists `http://`), or
+/// from the mock base when offline. Anything else is left alone, so a
+/// download never leaves NASA (or the mock) for a file the record names.
+fn asset_on_nasa(raw: &str, folder: &str, nasa_id: &str) -> Option<String> {
+    if let Some(base) = mock_base()
+        && raw.starts_with(&format!("{base}/"))
+        && http_url(raw)
+    {
+        return Some(raw.to_string());
+    }
+    let rest = raw
+        .strip_prefix(&format!("http://{ASSET_HOST}/"))
+        .or_else(|| raw.strip_prefix(&format!("https://{ASSET_HOST}/")))?;
+    let url = format!("https://{ASSET_HOST}/{rest}");
+    let u = url::Url::parse(&url).ok()?;
+    let (dir, name) = u.path().rsplit_once('/')?;
+    (dir == format!("/{folder}/{nasa_id}") && !name.starts_with('.')).then_some(url)
+}
+
+/// The MP4 to download from a video manifest: the smallest one, never a
+/// caption track, a metadata file or a file from another host or folder.
+pub(crate) fn pick_video_asset(manifest: &Value, nasa_id: &str) -> Option<String> {
+    let mut best: Option<(u8, String)> = None;
+    for raw in manifest.as_array()?.iter().filter_map(|u| u.as_str()) {
+        let Some(url) = asset_on_nasa(raw, "video", nasa_id) else {
+            continue;
+        };
+        let lower = url.rsplit('/').next().unwrap_or("").to_lowercase();
+        if !lower.ends_with(".mp4") || lower.contains("metadata") {
+            continue;
+        }
+        if let Some(score) = video_size_score(&lower)
+            && best.as_ref().is_none_or(|(s, _)| score < *s)
+        {
+            best = Some((score, url));
+        }
+    }
+    best.map(|(_, u)| u)
+}
+
+/// The derivative to download from an image manifest: the largest sized JPEG
+/// or PNG under `MAX_ORIGINAL_SIDE`, never a caption track, a metadata file
+/// or a file from another host or folder.
 pub(crate) fn pick_asset(
     manifest: &Value,
     nasa_id: &str,
     links: &[(String, u32, u32)],
 ) -> Option<String> {
-    let mock = mock_base();
-    let mock = mock.as_deref();
     let mut best: Option<(u8, String)> = None;
     for raw in manifest.as_array()?.iter().filter_map(|u| u.as_str()) {
-        let mock_ok = match mock {
-            // Offline fixtures never send a download to the real library.
-            Some(base) => raw.starts_with(&format!("{base}/")) && http_url(raw),
-            None => false,
-        };
-        let url = if mock.is_some() && mock_ok {
-            raw.to_string()
-        } else if let Some(rest) = raw.strip_prefix(&format!("http://{ASSET_HOST}/")) {
-            // The manifest lists `http://`; the same files are served over HTTPS.
-            format!("https://{ASSET_HOST}/{rest}")
-        } else if raw.starts_with(&format!("https://{ASSET_HOST}/")) {
-            raw.to_string()
-        } else {
+        let Some(url) = asset_on_nasa(raw, "image", nasa_id) else {
             continue;
         };
-        let Ok(u) = url::Url::parse(&url) else {
-            continue;
-        };
-        let (folder, name) = u.path().rsplit_once('/')?;
-        if folder.rsplit_once('/').map(|(_, f)| f) != Some(nasa_id) || name.starts_with('.') {
-            continue;
-        }
+        let name = url.rsplit('/').next().unwrap_or("");
         let lower = name.to_lowercase();
         if !(lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".png"))
             || lower.contains("metadata")
@@ -373,7 +425,9 @@ fn dimensions(links: &[(String, u32, u32)], url: &str) -> (Option<u32>, Option<u
         .unwrap_or((None, None))
 }
 
-/// Turn an accepted item into an image candidate.
+/// Turn an accepted item into a candidate: a photo as an image, footage as
+/// stock. The download itself must stay on NASA (or, offline, on the mock
+/// base), in the item's own folder.
 pub(crate) fn candidate(it: &Item, media_url: String) -> Option<Candidate> {
     if rights(it) != Rights::Nasa {
         return None;
@@ -382,20 +436,19 @@ pub(crate) fn candidate(it: &Item, media_url: String) -> Option<Candidate> {
     if !http_url(&details) || !http_url(&media_url) {
         return None;
     }
-    // The download itself stays on NASA (or, offline, on the mock base).
-    let on_nasa = media_url.starts_with(&format!("https://{ASSET_HOST}/image/{}", it.nasa_id))
-        || (it.nasa_id.contains(' ')
-            && media_url.starts_with(&format!(
-                "https://{ASSET_HOST}/image/{}",
-                it.nasa_id.replace(' ', "%20")
-            )));
+    let encoded = it.nasa_id.replace(' ', "%20");
+    let on_nasa = asset_on_nasa(&media_url, it.folder(), &encoded).is_some();
     let on_mock = mock_base().is_some_and(|b| media_url.starts_with(&format!("{b}/")));
     if !on_nasa && !on_mock {
         return None;
     }
     let (width, height) = dimensions(&it.links, &media_url);
     let mut c = Candidate {
-        kind: VisualKind::Image,
+        kind: if it.is_video {
+            VisualKind::Stock
+        } else {
+            VisualKind::Image
+        },
         provider: "nasa".into(),
         title: format!("{} (NASA Image and Video Library)", it.title),
         page_url: details,
@@ -418,6 +471,7 @@ pub(crate) fn candidate(it: &Item, media_url: String) -> Option<Candidate> {
             "license": "NASA media: not copyrighted where NASA produced it; NASA media use guidelines apply",
             "license_url": GUIDELINES,
             "cleared": false,
+            "media_type": if it.is_video { "video" } else { "image" },
         }),
     };
     c.extra["rights_note"] = serde_json::json!(
@@ -426,11 +480,18 @@ pub(crate) fn candidate(it: &Item, media_url: String) -> Option<Candidate> {
     Some(c)
 }
 
-fn cache_path(paths: &clipcut_core::Paths, query: &str) -> std::path::PathBuf {
-    paths
-        .cache()
-        .join("nasa")
-        .join(format!("{}.json", slug(query)))
+/// The path of an item's `collection.json`: photos live under `/image`,
+/// videos under `/video`.
+fn asset_folder(it: &Item) -> String {
+    format!("{}/{}", it.folder(), it.nasa_id.replace(' ', "%20"))
+}
+
+fn cache_path(paths: &clipcut_core::Paths, query: &str, videos: bool) -> std::path::PathBuf {
+    paths.cache().join("nasa").join(format!(
+        "{}{}.json",
+        slug(query),
+        if videos { ".video" } else { "" }
+    ))
 }
 
 impl Sources {
@@ -456,15 +517,15 @@ impl Sources {
         }
     }
 
-    /// `GET /search` for images. The query goes through `.query()` because
-    /// the offline mock's endpoint helper keeps only the path.
-    async fn nasa_search(&self, query: &str) -> Option<Value> {
+    /// `GET /search` for images or videos. The query goes through `.query()`
+    /// because the offline mock's endpoint helper keeps only the path.
+    async fn nasa_search(&self, query: &str, videos: bool) -> Option<Value> {
         let r = self
             .http
             .get(endpoint("nasa", SEARCH))
             .query(&[
                 ("q", query),
-                ("media_type", "image"),
+                ("media_type", if videos { "video" } else { "image" }),
                 ("page_size", PAGE_SIZE),
             ])
             .timeout(REQUEST_TIMEOUT)
@@ -494,21 +555,42 @@ impl Sources {
         query: &str,
         limit: usize,
     ) -> anyhow::Result<Vec<Candidate>> {
+        self.nasa(query, limit, false).await
+    }
+
+    /// Footage from NASA's library for a space, science or aviation query, as
+    /// up to `limit` stock candidates under the same rights check as the
+    /// photos. A clip longer than stock allows is dropped when it is
+    /// downloaded, like any other stock video.
+    pub(crate) async fn nasa_videos(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<Candidate>> {
+        self.nasa(query, limit, true).await
+    }
+
+    async fn nasa(
+        &self,
+        query: &str,
+        limit: usize,
+        videos: bool,
+    ) -> anyhow::Result<Vec<Candidate>> {
         let query = query.trim();
         if limit == 0 || query.is_empty() || query.len() > 300 || !space_query(query) {
             return Ok(Vec::new());
         }
-        let cache = cache_path(&self.paths, query);
+        let cache = cache_path(&self.paths, query, videos);
         let items = match read_fresh(&cache, CACHE_MAX_AGE)
             .and_then(|t| serde_json::from_str::<Vec<Item>>(&t).ok())
         {
             Some(items) => items,
             None => {
-                let v = self.nasa_search(query).await;
+                let v = self.nasa_search(query, videos).await;
                 let items = rank(
                     query,
                     v.as_ref()
-                        .map(|v| parse_search(v, limit))
+                        .map(|v| parse_search(v, limit, videos))
                         .unwrap_or_default(),
                     limit,
                 );
@@ -532,14 +614,16 @@ impl Sources {
                 continue;
             }
             let manifest = self
-                .nasa_json(&format!(
-                    "{ASSETS}/image/{}/collection.json",
-                    it.nasa_id.replace(' ', "%20")
-                ))
+                .nasa_json(&format!("{ASSETS}/{}/collection.json", asset_folder(&it)))
                 .await;
-            if let Some(url) = manifest
-                .as_ref()
-                .and_then(|m| pick_asset(m, &it.nasa_id, &it.links))
+            let url = manifest.as_ref().and_then(|m| {
+                if it.is_video {
+                    pick_video_asset(m, &it.nasa_id)
+                } else {
+                    pick_asset(m, &it.nasa_id, &it.links)
+                }
+            });
+            if let Some(url) = url
                 && let Some(c) = candidate(&it, url)
             {
                 out.push(c);
@@ -566,6 +650,7 @@ mod tests {
             center: center.into(),
             creator: creator.into(),
             keywords: keywords.iter().map(|k| k.to_string()).collect(),
+            is_video: false,
             links: vec![(
                 format!("https://{ASSET_HOST}/image/{id}/{id}~thumb.jpg"),
                 640,
@@ -612,11 +697,77 @@ mod tests {
                 .unwrap()
                 .push(record(id, ty, None)["collection"]["items"][0].clone());
         }
-        let items = parse_search(&v, 5);
+        let items = parse_search(&v, 5, false);
         assert_eq!(items.len(), 1, "{items:?}");
         assert_eq!(items[0].creator, "NASA/JPL-Caltech/MSSS");
         assert_eq!(items[0].links.len(), 2);
-        assert!(parse_search(&json!({}), 5).is_empty());
+        assert!(parse_search(&json!({}), 5, false).is_empty());
+
+        // The same records asked for videos keep only the footage.
+        let videos = parse_search(&v, 5, true);
+        assert_eq!(videos.len(), 1, "{videos:?}");
+        assert!(videos[0].is_video);
+        assert_eq!(videos[0].nasa_id, "GSFC_2012");
+    }
+
+    #[test]
+    fn footage_is_the_smallest_mp4_in_the_items_own_folder() {
+        let b = format!("http://{ASSET_HOST}/video/GSFC_2012/GSFC_2012");
+        let m = json!([
+            format!("{b}~orig.mp4"),
+            format!("{b}~large.mp4"),
+            format!("{b}~mobile.mp4"),
+            format!("{b}~small.srt"),
+            format!("{b}.srt"),
+            format!("{b}.vtt"),
+            "https://evil.example/GSFC_2012~mobile.mp4",
+            format!("http://{ASSET_HOST}/image/GSFC_2012/GSFC_2012~mobile.mp4"),
+            format!("http://{ASSET_HOST}/video/OTHER/GSFC_2012~mobile.mp4"),
+        ]);
+        assert_eq!(
+            pick_video_asset(&m, "GSFC_2012").as_deref(),
+            Some(format!("https://{ASSET_HOST}/video/GSFC_2012/GSFC_2012~mobile.mp4").as_str())
+        );
+        // Without the mobile file, the next size up is taken.
+        let m = json!([format!("{b}~orig.mp4"), format!("{b}~large.mp4")]);
+        assert!(
+            pick_video_asset(&m, "GSFC_2012")
+                .unwrap()
+                .ends_with("~large.mp4")
+        );
+        assert!(pick_video_asset(&json!([format!("{b}~small.srt")]), "GSFC_2012").is_none());
+        assert!(pick_video_asset(&json!({}), "GSFC_2012").is_none());
+    }
+
+    #[test]
+    fn video_candidate_is_stock_with_the_same_credit_and_rights_check() {
+        let mut it = item(
+            "GSFC_2012",
+            "GSFC",
+            "NASA/Goddard",
+            "Solar Flare Loop",
+            &["Sun"],
+        );
+        it.is_video = true;
+        let url = format!("https://{ASSET_HOST}/video/GSFC_2012/GSFC_2012~mobile.mp4");
+        let c = candidate(&it, url.clone()).unwrap();
+        assert_eq!(c.kind, VisualKind::Stock);
+        assert_eq!(c.provider, "nasa");
+        assert_eq!(c.duration_s, None);
+        assert_eq!(c.extra["license_url"], GUIDELINES);
+        assert!(crate::media::credit_for(&c).contains("NASA Image and Video Library"));
+        // Under another folder, or another host, it is not offered.
+        assert!(
+            candidate(
+                &it,
+                format!("https://{ASSET_HOST}/image/GSFC_2012/GSFC_2012~mobile.mp4")
+            )
+            .is_none()
+        );
+        assert!(candidate(&it, "https://evil.example/x.mp4".into()).is_none());
+        // The rights check is the same as for photos.
+        it.creator = "Walt Feimer".into();
+        assert!(candidate(&it, url).is_none());
     }
 
     #[test]

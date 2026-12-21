@@ -12,8 +12,14 @@ follow [Semantic Versioning](https://semver.org/).
   beats, no key needed. The library has no license field, so a photo is only
   offered when its record names a NASA center and a NASA or unstated creator
   and mentions no third party, license, logo or insignia; it is credited to
-  NASA's media use guidelines rather than marked public domain. Videos from
-  the library are not included yet. (CC-061, images)
+  NASA's media use guidelines rather than marked public domain. (CC-061,
+  images)
+
+- Footage from the same NASA library for space, science and aviation beats
+  that call for stock video, no key needed, after Wikimedia Commons and
+  before Pexels and Pixabay. A video passes the same check as a photo, the
+  smallest MP4 NASA serves is downloaded, and a clip longer than stock
+  allows is dropped like any other stock video. (CC-061, footage)
 
 - A pronunciation dictionary: Settings → Pronunciations (or the new
   `pronunciations.toml` in the data folder) tells the voice how to say a
@@ -35,6 +41,9 @@ follow [Semantic Versioning](https://semver.org/).
   pipeline, `Ctrl+Enter` submits the project form and `Space` plays the
   voiceover. Switch them off under Settings → Preferences → Interface.
   (CC-022)
+
+- The mock server has a NASA footage record (`mars mock-video`) and its
+  files, so the stock path can be run offline.
 
 - The mock server's `POST /projects` no longer crashes on a mistyped map
   key.

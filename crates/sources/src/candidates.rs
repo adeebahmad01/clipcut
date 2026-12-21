@@ -390,12 +390,19 @@ impl Sources {
                         plan,
                         limit,
                         |s, q, keyed| {
-                            if !keyed {
-                                return vec![boxed("wikimedia", async move {
-                                    s.wikimedia_videos(&q, limit).await
-                                })];
-                            }
                             let mut v: Vec<ProviderFut> = Vec::new();
+                            if !keyed {
+                                let qw = q.clone();
+                                let qn = q.clone();
+                                v.push(boxed("wikimedia", async move {
+                                    s.wikimedia_videos(&qw, limit).await
+                                }));
+                                v.push(boxed(
+                                    "nasa",
+                                    async move { s.nasa_videos(&qn, limit).await },
+                                ));
+                                return v;
+                            }
                             if s.keys.has("pexels") {
                                 let q = q.clone();
                                 v.push(boxed(
@@ -415,11 +422,17 @@ impl Sources {
                     )
                     .await?;
                 // Stock is never injected into another kind's search. Even
-                // here, Commons precedes optional commercial stock services.
+                // here, the keyless libraries (Commons, then NASA footage for
+                // a space or science query) precede the commercial services.
                 out.sort_by_key(|c| {
                     let portrait = matches!((c.width, c.height), (Some(w), Some(h)) if h > w);
                     let orient_ok = portrait == vertical;
-                    (c.provider != "wikimedia", !orient_ok)
+                    let rank = match c.provider.as_str() {
+                        "wikimedia" => 0,
+                        "nasa" => 1,
+                        _ => 2,
+                    };
+                    (rank, !orient_ok)
                 });
                 for c in &mut out {
                     c.extra["explicit_stock_last_resort"] = json!(true);

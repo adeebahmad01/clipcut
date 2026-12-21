@@ -113,7 +113,7 @@ Write with a local or other model, speak and caption more languages, and find vi
 - [ ] **CC-058 Clip videos in any language**: Clip mode works with any caption language and keeps the clip's captions in that language. ([prompt](ROADMAP-PROMPTS.md#cc-058-clip-videos-in-any-language))
 - [ ] **CC-059 Local footage library**: Drop your own clips and photos into a folder and ClipCut searches them first for matching beats. ([prompt](ROADMAP-PROMPTS.md#cc-059-local-footage-library))
 - [ ] **CC-060 Internet Archive footage**: Search public-domain and openly licensed films on the Internet Archive for video beats. ([prompt](ROADMAP-PROMPTS.md#cc-060-internet-archive-footage))
-- [ ] **CC-061 NASA image and video library**: Space and science beats can use NASA's public-domain photos and footage. ([prompt](ROADMAP-PROMPTS.md#cc-061-nasa-image-and-video-library))
+- [x] **CC-061 NASA image and video library**: Space and science beats can use NASA's public-domain photos and footage. ([prompt](ROADMAP-PROMPTS.md#cc-061-nasa-image-and-video-library))
 - [ ] **CC-062 Wikipedia images and facts**: Beats about a person, place or thing can use its Wikipedia lead image, and research can cite its summary. ([prompt](ROADMAP-PROMPTS.md#cc-062-wikipedia-images-and-facts))
 - [ ] **CC-063 Social posts as cards**: A beat can show a real public post from Bluesky, Mastodon or X as a clean, credited card. ([prompt](ROADMAP-PROMPTS.md#cc-063-social-posts-as-cards))
 - [ ] **CC-064 Reddit threads as cards**: A beat can show a Reddit post or top comment as a card, with your own free Reddit app key. ([prompt](ROADMAP-PROMPTS.md#cc-064-reddit-threads-as-cards))

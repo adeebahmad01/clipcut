@@ -116,7 +116,7 @@ survive a reload and you can bookmark them.
 | Hook | Writes several opening lines and asks you to pick one |
 | Script | Writes the narration, then runs the unslop pass if it is installed |
 | Beat sheet | Splits the script into 1–3 second beats and decides what each beat shows: a YouTube moment, an article screenshot, a meme, a GIF, an icon or stock footage |
-| Visuals | Finds and downloads everything: searches YouTube and cuts the exact moment, screenshots and highlights articles, captions meme templates, offers a Wikipedia article's lead photo when the beat is about that subject, and pulls from NASA's image library for space and science beats |
+| Visuals | Finds and downloads everything: searches YouTube and cuts the exact moment, screenshots and highlights articles, captions meme templates, offers a Wikipedia article's lead photo when the beat is about that subject, and pulls from NASA's image library for space and science beats; stock video comes from Wikimedia Commons, NASA's footage library and then Pexels or Pixabay |
 | Voiceover | Speaks the script with Kokoro and times each word for the captions |
 | Render | Composites every beat with its animation, captions, sound effect and music, then encodes with x264 |
 

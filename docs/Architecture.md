@@ -55,7 +55,10 @@ Wikimedia Commons with a permissive declared license (`sources::wikipedia`).
    and nothing in the record points at a third party, a license, a logo or an
    insignia. What passes is credited to NASA's media guidelines, not marked
    public domain, and only derivatives from NASA's own asset host are
-   downloaded.
+   downloaded. The same query asked for stock video searches the library's
+   footage, which passes the same check and is offered as stock; the
+   smallest MP4 in the item's manifest is downloaded, and a clip longer
+   than stock allows fails validation like any other stock video.
 HTTP 429/5xx, yt-dlp's network errors) is fetched again after about 1 s
    and then 3 s, within 20 s of retries per beat, before the next candidate
    and then the next kind is tried.
