@@ -122,6 +122,9 @@ follow [Semantic Versioning](https://semver.org/).
   bookmark keeps them.
 - `clipcut list --status`, `--format`, `--kind` and `--search` (`-s`)
   filter the list the same way, using the words from the STATUS column.
+- `clipcut list --sort newest|oldest|updated|longest` orders projects as
+  the app's Sort menu does, and `clipcut list --json` prints the filtered,
+  sorted list as JSON for scripts.
 
 ## [0.2.0] - 2026-11-03
 

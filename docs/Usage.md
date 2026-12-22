@@ -427,6 +427,8 @@ clipcut list                                  # every project's ID, status, leng
 clipcut list -n 5                             # only the newest five
 clipcut list --status failed,stopped          # only projects that need you
 clipcut list --format square --kind clip -s moon  # filter by format, kind and words
+clipcut list --sort longest -n 3        # the three longest videos
+clipcut list --status failed --json    # the same list as JSON, for scripts
 clipcut show <project-id>                     # one project: stages, files, uploads
 clipcut export <project-id> ~/Videos          # copy its video, captions, thumbnail and credits
 clipcut run <project-id> --from script        # redo script and everything after it
@@ -466,6 +468,15 @@ started yet), `--format` is `vertical`, `horizontal` or `square`, and
 commas. `--search` (`-s`) keeps projects whose topic or title contains
 every word you give, ignoring case and accents. Under the table ClipCut
 says how many of your projects matched.
+`--sort` orders them as the app's Sort menu does: `newest` (the
+default), `oldest`, `updated` (most recently changed first) or `longest`
+(longest video first, with projects that have no video last). `--json`
+prints the listed projects as a JSON array, in that order and after the
+filters and `-n`, each in the form `clipcut show <id> --json` prints.
+
+```sh
+clipcut list --status failed --json | jq -r '.[].id' | xargs -n1 clipcut run
+```
 
 `run`, `render`, `publish`, `show`, `export`, `delete`, `duplicate`,
 `stop`, `edit` and `beats` don't need the whole ID. Give its last few

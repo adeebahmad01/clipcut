@@ -744,6 +744,50 @@ fn fold(text: &str) -> String {
         .collect()
 }
 
+/// The order `clipcut list --sort` lists projects in, as the app's Sort
+/// menu names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListSort {
+    /// Newest first (the default).
+    Newest,
+    /// Oldest first.
+    Oldest,
+    /// Most recently changed first.
+    Updated,
+    /// Longest video first; projects without one come last.
+    Longest,
+}
+
+pub const SORTS: OneOf<ListSort> =
+    OneOf::new(&["newest", "oldest", "updated", "longest"], parse_sort);
+
+pub fn parse_sort(s: &str) -> Result<ListSort, String> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "newest" => Ok(ListSort::Newest),
+        "oldest" => Ok(ListSort::Oldest),
+        "updated" => Ok(ListSort::Updated),
+        "longest" => Ok(ListSort::Longest),
+        _ => Err("one of newest, oldest, updated, longest".into()),
+    }
+}
+
+/// Puts `projects` (any order) in `sort` order. Ties keep the store's order,
+/// which is newest first.
+pub fn sort_projects(projects: &mut [Project], sort: ListSort) {
+    let changed = |p: &Project| p.updated_at.timestamp_millis();
+    let seconds = |p: &Project| p.render.as_ref().map_or(-1.0, |r| r.duration_s);
+    match sort {
+        ListSort::Newest => {}
+        ListSort::Oldest => projects.reverse(),
+        ListSort::Updated => projects.sort_by_key(|p| std::cmp::Reverse(changed(p))),
+        ListSort::Longest => projects.sort_by(|a, b| {
+            seconds(b)
+                .partial_cmp(&seconds(a))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }),
+    }
+}
+
 /// Which projects `clipcut list` shows. Each option takes several values,
 /// comma-separated, and a project must match one value of every option given.
 #[derive(clap::Args, Debug, Default, Clone)]
@@ -857,26 +901,48 @@ fn list_footer(shown: usize, matched: usize, total: usize) -> Option<String> {
     }
 }
 
-pub fn list(state: &AppState, limit: Option<usize>, filter: &ListFilter) -> anyhow::Result<()> {
-    let projects = state.store.list();
-    if projects.is_empty() {
-        println!("No projects yet. Make one with: clipcut new \"<topic>\"");
-        return Ok(());
-    }
-    let total = projects.len();
-    let mut projects: Vec<Project> = projects.into_iter().filter(|p| filter.matches(p)).collect();
+pub fn list(
+    state: &AppState,
+    limit: Option<usize>,
+    filter: &ListFilter,
+    sort: ListSort,
+    json: bool,
+) -> anyhow::Result<()> {
+    use std::io::Write;
+    // The store lists newest first, which is the default order.
+    let mut projects: Vec<Project> = state
+        .store
+        .list()
+        .into_iter()
+        .filter(|p| filter.matches(p))
+        .collect();
+    sort_projects(&mut projects, sort);
+    let total = state.store.list().len();
     let matched = projects.len();
-    if matched == 0 {
-        println!("No projects match; there are {total} in all. Leave out the filters to see them.");
-        return Ok(());
-    }
     projects.truncate(limit.unwrap_or(matched));
-    print!("{}", project_table(&projects));
-    if let Some(footer) = list_footer(projects.len(), matched, total) {
-        println!("\n{footer}");
+    // `clipcut list --json | head` closes the pipe early; that's fine.
+    let text = if json {
+        // With no filter, `[]` is the honest answer.
+        serde_json::to_string_pretty(&projects)? + "\n"
+    } else if total == 0 {
+        "No projects yet. Make one with: clipcut new \"<topic>\"\n".into()
+    } else if matched == 0 {
+        format!("No projects match; there are {total} in all. Leave out the filters to see them.\n")
+    } else {
+        let mut text = project_table(&projects);
+        if let Some(footer) = list_footer(projects.len(), matched, total) {
+            text.push_str(&format!("\n{footer}\n"));
+        }
+        text.push_str(&format!(
+            "\nProjects are in {}\n",
+            state.paths.projects().display()
+        ));
+        text
+    };
+    match std::io::stdout().lock().write_all(text.as_bytes()) {
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        written => Ok(written?),
     }
-    println!("\nProjects are in {}", state.paths.projects().display());
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -3809,6 +3875,43 @@ mod tests {
         assert_eq!(status_group(&clip_project()), "stopped");
         assert_eq!(parse_status(" Failed "), Ok("failed"));
         assert!(parse_status("needs review").is_err());
+    }
+
+    #[test]
+    fn list_sorts_like_the_app() {
+        use crate::test_support::finished_project;
+
+        let made = |id: &str, at: i64, changed: i64, seconds: Option<f32>| {
+            let mut p = Project::new(id, "", Format::Vertical, 30);
+            p.id = id.into();
+            p.created_at = DateTime::from_timestamp(at, 0).unwrap();
+            p.updated_at = DateTime::from_timestamp(changed, 0).unwrap();
+            p.render = seconds.map(|duration_s| {
+                let mut r = finished_project().render.unwrap();
+                r.duration_s = duration_s;
+                r
+            });
+            p
+        };
+        // The store's order, newest first.
+        let mut all = vec![
+            made("c", 300, 301, Some(20.0)),
+            made("b", 200, 900, None),
+            made("a", 100, 102, Some(45.5)),
+        ];
+        fn ids(p: &[Project]) -> Vec<&str> {
+            p.iter().map(|p| p.id.as_str()).collect()
+        }
+        sort_projects(&mut all, ListSort::Newest);
+        assert_eq!(ids(&all), ["c", "b", "a"]);
+        sort_projects(&mut all, ListSort::Oldest);
+        assert_eq!(ids(&all), ["a", "b", "c"]);
+        sort_projects(&mut all, ListSort::Updated);
+        assert_eq!(ids(&all), ["b", "c", "a"]);
+        sort_projects(&mut all, ListSort::Longest);
+        assert_eq!(ids(&all), ["a", "c", "b"]);
+        assert_eq!(parse_sort("Longest "), Ok(ListSort::Longest));
+        assert!(parse_sort("shortest").is_err());
     }
 
     #[test]
