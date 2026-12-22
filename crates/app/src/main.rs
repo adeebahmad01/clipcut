@@ -92,11 +92,19 @@ enum Command {
     },
     /// List projects, newest first, with their IDs and where each one stands.
     List {
-        /// Show only the newest N.
+        /// Show only the first N in that order.
         #[arg(long, short = 'n', value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
         limit: Option<usize>,
         #[command(flatten)]
         filter: cli::ListFilter,
+        /// Order: newest (the default), oldest, updated (most recently
+        /// changed first) or longest (longest video first).
+        #[arg(long, value_parser = cli::SORTS)]
+        sort: Option<cli::ListSort>,
+        /// Print the listed projects as JSON (each as `clipcut show --json` does),
+        /// in the same order, for scripts.
+        #[arg(long)]
+        json: bool,
     },
     /// Show one project: how each stage went, its files and where it was published.
     Show {
@@ -438,7 +446,18 @@ async fn main() -> anyhow::Result<()> {
             cli::change_video(&state, &id, cli::VideoChanges::new(video, no_also)).await?;
             run_headless(&state, &id, Some(Stage::Render), true).await
         }
-        Command::List { limit, filter } => cli::list(&state, limit, &filter),
+        Command::List {
+            limit,
+            filter,
+            sort,
+            json,
+        } => cli::list(
+            &state,
+            limit,
+            &filter,
+            sort.unwrap_or(cli::ListSort::Newest),
+            json,
+        ),
         Command::Show { id, path, json } => cli::show(&state, &id, path, json),
         Command::Export {
             id,
@@ -860,11 +879,22 @@ mod tests {
             "moon landing",
             "-n",
             "3",
+            "--sort",
+            "Longest",
+            "--json",
         ])
         .unwrap();
-        let Some(Command::List { limit, filter }) = cli.command else {
+        let Some(Command::List {
+            limit,
+            filter,
+            sort,
+            json,
+        }) = cli.command
+        else {
             panic!("not list")
         };
+        assert_eq!(sort, Some(cli::ListSort::Longest));
+        assert!(json);
         assert_eq!(limit, Some(3));
         assert_eq!(filter.status, ["failed", "stopped"]);
         assert_eq!(filter.format, [Format::Square]);
