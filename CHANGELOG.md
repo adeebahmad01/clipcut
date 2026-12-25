@@ -67,6 +67,11 @@ follow [Semantic Versioning](https://semver.org/).
   result for a beat retries the same way.
 
 ### Added
+- Beat timeline (CC-016): under the project's preview, every beat is a block
+  as wide as its share of the voiceover, colored by its kind of visual. Play
+  moves a playhead along it and highlights the beat being spoken, here and in
+  the Visuals list; clicking a block jumps to that beat and shows its frame.
+  Before the voiceover, blocks are sized by word count.
 - ClipCut can be added to a phone's home screen (CC-026): the app serves an
   installable web app manifest and icons, and opens in its own window clear
   of the status bar. **Settings → Setup → Keep ClipCut on this phone** shows

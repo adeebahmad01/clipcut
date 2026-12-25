@@ -58,7 +58,7 @@ Make runs survive limits and restarts, lock down the LAN app, and make ClipCut e
 Status: Next
 Let you shape the cut by hand in the browser, check it quickly before the final render, and render faster.
 
-- [ ] **CC-016 Beat timeline**: The project page shows every beat on a timeline sized by its length, with a playhead that follows the voiceover. ([prompt](ROADMAP-PROMPTS.md#cc-016-beat-timeline))
+- [x] **CC-016 Beat timeline**: The project page shows every beat on a timeline sized by its length, with a playhead that follows the voiceover. ([prompt](ROADMAP-PROMPTS.md#cc-016-beat-timeline))
 - [ ] **CC-017 Drag to reorder beats**: Drag a beat to a new place and the narration, voiceover and render follow the new order. ([prompt](ROADMAP-PROMPTS.md#cc-017-drag-to-reorder-beats))
 - [ ] **CC-018 Split and merge beats**: Split a long beat at a word to give it two visuals, or merge two short beats into one. ([prompt](ROADMAP-PROMPTS.md#cc-018-split-and-merge-beats))
 - [ ] **CC-019 Trim YouTube cuts by hand**: Nudge where a YouTube moment starts when the automatic cut lands a little early or late. ([prompt](ROADMAP-PROMPTS.md#cc-019-trim-youtube-cuts-by-hand))

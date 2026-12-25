@@ -130,6 +130,15 @@ With Autopilot off, ClipCut stops after Hook, Script and Beat sheet. You can:
 - re-run any stage with the ↻ button next to it. Later stages are redone;
   earlier ones are kept.
 
+**The timeline** under the preview shows every beat as a block, colored by
+its kind of visual and as wide as its share of the voiceover. ▶ plays the
+voiceover and moves a playhead along the strip, highlighting the beat being
+spoken there and in the Visuals list, and the preview shows the frame at that
+point (about once a second). Click a block to jump to that beat: the preview
+shows its frame and the Visuals list scrolls to it. Click the frame or press
+`Esc` to go back to the preview. Before the voiceover exists the blocks are
+sized by word count instead and the play button is off.
+
 `clipcut edit <id>` makes the same kind of edits from a terminal: the
 topic, notes, length, voice, script, and the title, description and
 hashtags used on YouTube. `clipcut beats <id>` lists the beat sheet,
