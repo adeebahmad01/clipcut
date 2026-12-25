@@ -1699,6 +1699,214 @@ async function cancelProject(id) {
   }
 }
 
+// --------------------------------------------------------- beat timeline --
+
+/** Seconds of narration a beat takes before the voice stage times it. */
+const UNTIMED_BEAT = 2.5;
+
+/**
+ * The strip under the project preview: one block per beat, as wide as its
+ * share of the voiceover. Plays the voiceover with a playhead, shows the
+ * frame at a time through `/still` (one request at a time, newest wins) and
+ * highlights the beat being spoken here and in the visuals list.
+ */
+function beatTimeline(projectId, preview) {
+  const play = h('button', { type: 'button', class: 'tl-play', 'aria-label': 'Play voiceover', title: 'Play the voiceover' });
+  const clock = h('span', { class: 'tl-clock', 'aria-live': 'off' }, '0:00.0');
+  const strip = h('div', { class: 'tl-blocks' });
+  const head = h('div', { class: 'tl-head', hidden: true });
+  const track = h('div', { class: 'tl-track', role: 'group', 'aria-label': 'Beats on the voiceover' }, strip, head);
+  const note = h('p', { class: 'tl-note' });
+  const el = h('div', { class: 'tl', 'aria-label': 'Beat timeline', hidden: true }, h('div', { class: 'tl-bar' }, play, clock), track, note);
+  // A frame of the edit, over the preview; a sibling of the patched overlay.
+  const frame = h('div', { class: 'tl-frame', hidden: true }, h('img', { alt: 'Frame of the edit at this point' }),
+    h('button', { type: 'button', class: 'tl-frame-close', 'aria-label': 'Close frame', title: 'Back to the preview' }, icon('x')));
+  preview.append(frame);
+  frame.addEventListener('click', (e) => { if (!e.target.closest('.tl-frame-close')) hideFrame(); });
+  frame.querySelector('.tl-frame-close').onclick = hideFrame;
+  const img = frame.querySelector('img');
+  img.onerror = () => { frame.classList.add('is-broken'); };
+
+  const t = {
+    audio: null, url: '', beatKey: '', raf: 0, shownAt: null,
+    still: { busy: false, done: null, url: '', timer: 0, seq: 0, last: 0 },
+    beats: [], weights: [], spans: [], timed: false, total: 0,
+  };
+
+  const voiceUrl = (p) => {
+    const v = p.voice_track;
+    return v && stageStatus(p, 'voice') === 'done' ? fileUrl(p.id, v.path, hashStr(`${v.duration_s}${v.voice}${p.updated_at}`)) : '';
+  };
+  const at = () => (t.audio ? t.audio.currentTime : 0);
+  const beatAt = (time) => t.beats.findIndex((b, i) => t.timed && time < (t.spans[i][1] ?? Infinity));
+
+  function hideFrame() {
+    frame.hidden = true;
+    t.shownAt = null;
+    t.still.done = null;
+    t.still.seq++;
+    clearTimeout(t.still.timer);
+    t.still.busy = false;
+  }
+  /** Show the frame at `time`. One request is in flight at a time and no more
+   *  than three a second; whatever time is newest when one finishes wins. */
+  function showFrame(time) {
+    t.shownAt = time;
+    frame.hidden = false;
+    frame.classList.remove('is-broken');
+    clearTimeout(t.still.timer);
+    const wait = 350 - (performance.now() - t.still.last);
+    if (wait > 0) t.still.timer = setTimeout(requestFrame, wait);
+    else requestFrame();
+  }
+  function requestFrame() {
+    const want = t.shownAt;
+    if (want == null || t.still.busy || want === t.still.done) return;
+    const seq = ++t.still.seq;
+    t.still.busy = true;
+    t.still.last = performance.now();
+    const done = () => { t.still.done = want; t.still.busy = false; if (t.shownAt != null) showFrame(t.shownAt); };
+    fetch(`/api/projects/${encodeURIComponent(projectId)}/still?t=${want.toFixed(2)}`)
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); })
+      .then((blob) => {
+        if (seq !== t.still.seq) return;
+        if (t.still.url) URL.revokeObjectURL(t.still.url);
+        img.src = t.still.url = URL.createObjectURL(blob);
+        done();
+      })
+      .catch(() => { if (seq === t.still.seq) frame.classList.add('is-broken'); done(); });
+  }
+
+  function paint() {
+    t.raf = 0;
+    if (!t.timed) return;
+    const time = clamp(at(), 0, t.total);
+    head.style.left = pct(time / t.total);
+    clock.textContent = `${fmtClock(time)} / ${fmtClock(t.total)}`;
+    const index = beatAt(time);
+    const id = t.beats[index]?.id || '';
+    if (id !== t.beatKey) {
+      t.beatKey = id;
+      strip.querySelector('.is-speaking')?.classList.remove('is-speaking');
+      el.closest('.studio')?.parentElement?.querySelector('.beats .is-speaking')?.classList.remove('is-speaking');
+      if (id) {
+        strip.querySelector(`[data-beat="${CSS.escape(id)}"]`)?.classList.add('is-speaking');
+        el.closest('.studio')?.parentElement?.querySelector(`.beats #beat-${CSS.escape(id)}`)?.classList.add('is-speaking');
+      }
+    }
+    // While playing, the frame follows about once a second.
+    if (t.audio && !t.audio.paused) {
+      if (!frame.hidden && Math.abs(time - (t.shownAt ?? -9)) >= 1) showFrame(time);
+      t.raf = requestAnimationFrame(paint);
+    }
+  }
+
+  function stopLoop() {
+    cancelAnimationFrame(t.raf);
+    t.raf = 0;
+  }
+
+  function toggle() {
+    const a = t.audio;
+    if (!a) return;
+    if (a.paused) { frame.hidden = false; a.play().catch((e) => toast(`Can’t play the voiceover: ${e.message}`, 'error')); }
+    else { a.pause(); showFrame(at()); }
+  }
+  play.onclick = toggle;
+
+  function bind(url) {
+    stopLoop();
+    if (t.audio) { t.audio.onended = t.audio.onpause = t.audio.onplay = null; t.audio.pause(); t.audio.src = ''; }
+    t.audio = null;
+    t.url = url;
+    hideFrame();
+    if (!url) return;
+    const a = t.audio = new Audio();
+    a.preload = 'metadata';
+    a.onplay = () => { play.replaceChildren(icon('pause')); play.setAttribute('aria-label', 'Pause voiceover'); play.title = 'Pause the voiceover'; if (!t.raf) paint(); };
+    a.onpause = () => { stopLoop(); paint(); play.replaceChildren(icon('play')); play.setAttribute('aria-label', 'Play voiceover'); play.title = 'Play the voiceover'; };
+    a.onended = () => { stopLoop(); paint(); };
+    a.src = url;
+  }
+
+  function seek(time) {
+    const a = t.audio;
+    if (!a) return;
+    a.currentTime = clamp(time, 0, (a.duration || t.total) - 0.05);
+    if (!a.paused) return;
+    showFrame(a.currentTime);
+    paint();
+  }
+
+  function onKey(e) {
+    if (e.key === 'Escape' && !frame.hidden) hideFrame();
+  }
+  document.addEventListener('keydown', onKey);
+
+  /** Click a block: seek to the beat and bring up its row in the visuals list. */
+  function choose(p, b, ui, index) {
+    ui.sel = b.id;
+    if (t.timed) seek(t.spans[index][0]);
+    if (ui.tab !== 'visuals') setTab('visuals');
+    update();
+    requestAnimationFrame(() => $(`#beat-${CSS.escape(b.id)}`)?.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' }));
+  }
+
+  function render(p, ui) {
+    const beats = p.beats || [];
+    const url = voiceUrl(p);
+    if (url !== t.url) bind(url);
+    const timed = Boolean(url) && beats.some((b) => b.end_s > b.start_s);
+    // Block widths: timed by the voice, before that by word count.
+    const weights = beats.map((b) => timed ? Math.max(0.2, b.end_s - b.start_s || words(b.text) / WORDS_PER_SECOND) : Math.max(1, words(b.text)));
+    const total = weights.reduce((a, b) => a + b, 0);
+    if (timed !== t.timed || total !== t.total) { t.beatKey = ''; }
+    t.beats = beats; t.weights = weights; t.timed = timed; t.total = total;
+    const end = timed ? Math.max(p.voice_track.duration_s || 0, ...beats.map((b) => b.end_s || 0)) : 0;
+    // Each beat's window on the voiceover; gaps between beats stay theirs.
+    t.spans = beats.map((b, i) => {
+      const next = beats.slice(i + 1).find((x) => x.end_s > x.start_s);
+      return [b.end_s > b.start_s ? b.start_s : (beats[i - 1] ? t.spans[i - 1][1] : 0), b.end_s > b.start_s ? b.end_s : (next ? next.start_s : end)];
+    });
+    el.hidden = !beats.length;
+    head.hidden = !timed;
+    play.disabled = !timed;
+    if (!play.childNodes.length) play.append(icon('play'));
+    play.title = timed ? 'Play the voiceover' : 'Timing comes with the voiceover';
+    note.textContent = timed ? '' : 'Blocks are sized by word count for now; timing comes with the voiceover.';
+    el.classList.toggle('is-timed', timed);
+    patch(track, JSON.stringify([beats.map((b) => b.id), weights, timed, p.format]), () => {
+      strip.replaceChildren(...beats.map((b, i) => block(p, b, ui, i)));
+      return [strip, head];
+    });
+    paint();
+  }
+
+  function block(p, b, ui, index) {
+    const kind = b.visual?.kind || 'text';
+    const span = t.spans[index];
+    const time = t.timed && b.end_s > b.start_s ? `${fmtClock(b.start_s)} – ${fmtClock(b.end_s)}` : null;
+    const thumb = b.asset?.kind === 'image' ? h('img', { class: 'tl-thumb', src: fileUrl(p.id, b.asset.path, hashStr(b.asset.path)), alt: '', loading: 'lazy', decoding: 'async' }) : null;
+    return h('button', {
+      type: 'button', class: `tl-beat kind-${kind}`, 'data-beat': b.id, style: { flexGrow: t.weights[index] },
+      title: [b.id, time, KINDS[kind]?.label || kind, b.text].filter(Boolean).join(' · '),
+      'aria-label': `Beat ${b.id}${time ? `, ${time}` : ''}: ${b.text}`,
+      onclick: () => choose(p, b, ui, index),
+    }, thumb, h('span', { class: 'tl-text' }, (b.text || '').split(/\s+/).slice(0, 3).join(' ')), time ? h('span', { class: 'tl-time' }, fmtClock(b.start_s)) : null);
+  }
+
+  return {
+    el,
+    render,
+    unmount() {
+      document.removeEventListener('keydown', onKey);
+      stopLoop();
+      bind('');
+      if (t.still.url) URL.revokeObjectURL(t.still.url);
+    },
+  };
+}
+
 function ProjectView(id, initialTab) {
   const ui = {
     tab: initialTab || null, manualTab: !!initialTab, editing: null, edits: {},
@@ -1715,6 +1923,7 @@ function ProjectView(id, initialTab) {
   const media = h('div', { class: 'preview-media' });
   const overlay = h('div', { class: 'preview-overlay' });
   const preview = h('div', { class: 'preview' }, media, overlay);
+  const timeline = beatTimeline(id, preview);
   const stepper = h('ol', { class: 'stepper', 'aria-label': 'Pipeline stages' });
   const live = h('div', { class: 'live', 'aria-live': 'polite' });
   const controls = h('div', { class: 'controls' });
@@ -1723,9 +1932,10 @@ function ProjectView(id, initialTab) {
   const tabsNav = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Project sections' });
   const panes = Object.fromEntries(TABS.map(([t]) => [t, h('section', { class: `pane pane-${t}`, role: 'tabpanel', id: `pane-${t}`,
     'aria-labelledby': `tab-${t}`, tabindex: 0, hidden: true })]));
+  const studio = h('section', { class: 'studio card' }, preview, h('div', { class: 'studio-side' }, stepper, live, note, controls), timeline.el);
   const body = h('div', { class: 'pbody' },
     head, details,
-    h('section', { class: 'studio card' }, preview, h('div', { class: 'studio-side' }, stepper, live, note, controls)),
+    studio,
     kit,
     h('div', { class: 'tabs-wrap' }, tabsNav),
     Object.values(panes));
@@ -1764,7 +1974,7 @@ function ProjectView(id, initialTab) {
     if (body._sig) { // recover from loading/error placeholder
       body._sig = undefined;
       disposeTree(body);
-      body.replaceChildren(head, details, h('section', { class: 'studio card' }, preview, h('div', { class: 'studio-side' }, stepper, live, note, controls)),
+      body.replaceChildren(head, details, studio,
         kit, h('div', { class: 'tabs-wrap' }, tabsNav), ...Object.values(panes));
     }
     const st = pipelineState(p.stages, p.running);
@@ -1774,6 +1984,7 @@ function ProjectView(id, initialTab) {
     renderHead(p, st);
     renderDetails(p);
     renderPreview(p, st);
+    timeline.render(p, ui);
     renderStepper(p, st);
     renderControls(p, st);
     renderKit(p);
@@ -2225,6 +2436,7 @@ function ProjectView(id, initialTab) {
     keys: { selectBeat, openBeat, rerunStage, continueRun, escape },
     unmount() {
       ui.drawer?.close();
+      timeline.unmount();
       disposeTree(el);
       document.title = 'ClipCut';
     },
